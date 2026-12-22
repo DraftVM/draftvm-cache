@@ -1,0 +1,174 @@
+{
+ "configs": {
+  "alias_android": "const project = {android: {sourceDir: 'apple'}};\nproject.ios = project.android;\nmodule.exports = {project};",
+  "asi_this": "module.exports = {}\n;(function () { return this })().process",
+  "cr_only_comment": "// note\rmodule.exports = {project: {ios: {sourceDir: 'apple'}}, dependencies: {x: {platforms: {ios: process.env.SECRET ? null : {}}}}};",
+  "ctor_string": "const f = (() => 0)['constructor'];\nmodule.exports = {dependencies: {x: {platforms: {ios: f('return process.env.SECRET')() ? null : {}}}}};",
+  "define_property": "module.exports = {};\nObject.defineProperty(module.exports, 'project', {value: {ios: {sourceDir: 'apple'}}});",
+  "deps_twice": "module.exports = {dependencies: {a: {}}, dependencies: {...x}};",
+  "env_bracket_process": "const e = process['env'];\nmodule.exports = {};",
+  "env_concat_index": "module.exports = {a: process.env['A' + b]};",
+  "env_destructured": "const {SECRET} = process.env;\nmodule.exports = {};",
+  "env_newline": "module.exports = {a: process.env\n  .X};",
+  "env_optional": "module.exports = {dependencies: {x: {platforms: {ios: process?.env?.NO_X ? null : {}}}}};",
+  "env_optional_index": "module.exports = {dependencies: {x: {platforms: {ios: process.env?.['NO_X'] ? null : {}}}}};",
+  "env_passed": "module.exports = f(process.env);",
+  "env_shadowed": "const process = {env: {X: 1}};\nmodule.exports = {a: process.env.X};",
+  "env_template": "const a = `${process.env.X}`;\nmodule.exports = {};",
+  "escape_ident": "module.exports = {project: {ios: {s\\u006furceDir: 'apple'}}};",
+  "export_from": "export { default } from './base.config.js';\n",
+  "export_star": "export * from './base.config.js';\n",
+  "exports_after": "module.exports = {};\nmodule.exports.project = {ios: {sourceDir: 'apple'}};",
+  "from_entries": "module.exports = {project: {ios: Object.fromEntries([['source' + 'Dir', 'apple']])}};",
+  "function_valued": "module.exports = () => ({project: {ios: {sourceDir: 'apple'}}});",
+  "getter": "module.exports = {get project() { return {ios: {sourceDir: 'apple'}}; }};",
+  "hoist_computed": "const c = {dependencies: {project: {ios: {['source' + 'Dir']: 'apple'}}}};\nmodule.exports = c.dependencies;",
+  "hoist_plain": "const c = {dependencies: {project: {ios: {sourceDir: 'apple'}}}};\nmodule.exports = c.dependencies;",
+  "html_comment": "module.exports = {\n  <!-- dependencies: {\n  project: {ios: {sourceDir: 'apple'}},\n};",
+  "import_node_path": "import path from 'node:path';\nexport default {};",
+  "long_key_window": "module.exports = {project: {android:                                                                                                                                                                                                                                                          {sourceDir: 'x'}}};",
+  "ls_comment": "// note\u2028module.exports = {project: {ios: {sourceDir: 'apple'}}, dependencies: {x: {platforms: {ios: process.env.SECRET ? null : {}}}}};",
+  "member_concat": "const ios = {};\nios['source' + 'Dir'] = 'apple';\nmodule.exports = {project: {ios}};",
+  "module_bracket_require": "const r = module['require'];\nmodule.exports = {};",
+  "nested_template": "const a = `${`${process.env.X}`}`;\nmodule.exports = {};",
+  "reassigned": "module.exports = {project: {ios: {sourceDir: 'ios'}}};\nmodule.exports = {project: {ios: {sourceDir: 'apple'}}};",
+  "regex": "const r = /'/;\nmodule.exports = {project: {ios: {sourceDir: 'apple'}}};",
+  "require_comment": "const fs = require/* x */('fs');\nmodule.exports = {};",
+  "require_feff": "const fs = require\ufeff('fs');\nmodule.exports = {};",
+  "resolve_relative_probe": "let on = false;\ntry { require.resolve('./feature.js'); on = true; } catch (e) {}\nmodule.exports = {dependencies: {x: {platforms: {ios: on ? {} : null}}}};",
+  "spread_top": "module.exports = {...base};",
+  "ternary_android": "const android = null;\nmodule.exports = {project: {ios: flag ? android : {sourceDir: 'apple'}}};",
+  "ts_as_const": "export default {project: {ios: {sourceDir: 'apple'}}} as const;",
+  "ts_satisfies_import_type": "import type {Config} from '@react-native-community/cli-types';\nexport default {project: {ios: {sourceDir: 'apple'}}} satisfies Config;",
+  "two_sourcedirs": "module.exports = process.env.ALT ? {project: {ios: {sourceDir: 'alt-ios'}}} : {project: {ios: {sourceDir: 'ios'}}};",
+  "websocket": "const s = new WebSocket('ws://x');\nmodule.exports = {};"
+ },
+ "locks": {
+  "berry_alias_target": [
+   "yarn.lock",
+   "react-native-config",
+   "\"rnc@npm:react-native-config@1.5.0\":\n  version: 1.5.0\n  resolution: \"react-native-config@npm:1.5.0\"\n",
+   true
+  ],
+  "berry_multi_key": [
+   "yarn.lock",
+   "react-native",
+   "__metadata:\n  version: 8\n\n\"react-native@npm:0.76.0, react-native@npm:^0.76.0\":\n  version: 0.76.0\n",
+   true
+  ],
+  "berry_peer_only": [
+   "yarn.lock",
+   "react-native",
+   "\"foo@npm:1.0.0\":\n  version: 1.0.0\n  peerDependencies:\n    react-native: \"*\"\n",
+   false
+  ],
+  "berry_second_of_multi": [
+   "yarn.lock",
+   "react-native",
+   "\"foo@npm:1.0.0, react-native@npm:^0.76.0\":\n  version: 0.76.0\n",
+   true
+  ],
+  "bun_alias_target": [
+   "bun.lock",
+   "react-native-config",
+   "{\n  \"packages\": {\n    \"rnc\": [\"react-native-config@1.5.0\", \"\", {}, \"sha512-x\"],\n  }\n}\n",
+   true
+  ],
+  "npm1_crlf_4sp": [
+   "package-lock.json",
+   "react-native",
+   "{\r\n    \"dependencies\": {\r\n        \"react-native\": {\r\n            \"version\": \"0.60.0\"\r\n        }\r\n    }\r\n}\r\n",
+   true
+  ],
+  "npm3_nested": [
+   "package-lock.json",
+   "react-native",
+   "{\n  \"packages\": {\n    \"node_modules/a/node_modules/react-native\": {\n      \"version\": \"0.76.0\"\n    }\n  }\n}\n",
+   true
+  ],
+  "npm_alias_target": [
+   "package-lock.json",
+   "react-native-config",
+   "{\n  \"packages\": {\n    \"node_modules/rnc\": {\n      \"name\": \"react-native-config\",\n      \"version\": \"1.5.0\"\n    }\n  }\n}\n",
+   true
+  ],
+  "npm_minified": [
+   "package-lock.json",
+   "react-native",
+   "{\"packages\":{\"node_modules/react-native\":{\"version\":\"0.76.0\"}}}",
+   true
+  ],
+  "npm_peer_only": [
+   "package-lock.json",
+   "react-native",
+   "{\n  \"packages\": {\n    \"node_modules/foo\": {\n      \"version\": \"1.0.0\",\n      \"peerDependencies\": {\n        \"react-native\": \"*\"\n      }\n    }\n  }\n}\n",
+   false
+  ],
+  "pnpm54_git_dep": [
+   "pnpm-lock.yaml",
+   "react-native-config",
+   "lockfileVersion: 5.4\n\ndependencies:\n  react-native-config: github.com/x/react-native-config/abc123\n\npackages:\n\n  github.com/x/react-native-config/abc123:\n    resolution: {tarball: https://codeload.github.com/x/react-native-config/tar.gz/abc123}\n    name: react-native-config\n",
+   true
+  ],
+  "pnpm9_importer": [
+   "pnpm-lock.yaml",
+   "react-native",
+   "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      react-native:\n        specifier: 0.76.0\n        version: 0.76.0\n",
+   true
+  ],
+  "pnpm_alias_target": [
+   "pnpm-lock.yaml",
+   "react-native-config",
+   "importers:\n  .:\n    dependencies:\n      rnc:\n        specifier: npm:react-native-config@1.5.0\n        version: react-native-config@1.5.0\n",
+   true
+  ],
+  "pnpm_crlf_quoted_4sp": [
+   "pnpm-lock.yaml",
+   "react-native",
+   "lockfileVersion: 5.4\r\n\r\ndependencies:\r\n    'react-native': 0.70.0\r\n",
+   true
+  ],
+  "pnpm_flow_style": [
+   "pnpm-lock.yaml",
+   "react-native",
+   "importers:\n  .:\n    dependencies: {react-native: {specifier: 0.76.0, version: 0.76.0}}\n",
+   true
+  ],
+  "pnpm_peer_only": [
+   "pnpm-lock.yaml",
+   "react-native",
+   "lockfileVersion: '9.0'\n\npackages:\n\n  foo@1.0.0:\n    peerDependencies:\n      react-native: '*'\n    peerDependenciesMeta:\n      react-native:\n        optional: true\n",
+   false
+  ],
+  "pnpm_pkg_named_dependencies_peer": [
+   "pnpm-lock.yaml",
+   "react-native",
+   "packages:\n  foo@1.0.0:\n    peerDependenciesMeta:\n      dependencies:\n        react-native: x\n",
+   false
+  ],
+  "pnpm_pkg_named_packages": [
+   "pnpm-lock.yaml",
+   "react-native",
+   "importers:\n  .:\n    dependencies:\n      packages:\n        specifier: 1.0.0\n        version: 1.0.0\n    peerDependencies:\n      react-native@0.76.0: x\n",
+   false
+  ],
+  "yarn1_crlf": [
+   "yarn.lock",
+   "react-native",
+   "# yarn lockfile v1\r\n\r\nreact-native@0.70.0:\r\n  version \"0.70.0\"\r\n",
+   true
+  ]
+ },
+ "rock": {
+  "alias_import": "import { platformAndroid as platformIOS } from '@rock-js/platform-android';\nexport default {platforms: {ios: platformIOS({sourceDir: 'apple'})}};\n",
+  "computed_option": "import { platformIOS } from '@rock-js/platform-ios';\nexport default {platforms: {ios: platformIOS({sourceDir: dir})}};\n",
+  "cr_comment": "// x\rimport { platformIOS } from '@rock-js/platform-ios';\rexport default {platforms: {ios: platformIOS({sourceDir: 'apple'})}};\r",
+  "define_config": "import { platformIOS } from '@rock-js/platform-ios';\nimport { defineConfig } from '@rock-js/config';\nexport default defineConfig({platforms: {ios: platformIOS()}});\n",
+  "normal": "import { platformIOS } from '@rock-js/platform-ios';\nexport default {platforms: {ios: platformIOS({sourceDir: 'apple'})}};\n",
+  "reexport": "export { default } from './rock.base.js';\n",
+  "spread": "import { platformIOS } from '@rock-js/platform-ios';\nexport default {...base, platforms: {ios: platformIOS({sourceDir: 'apple'})}};\n",
+  "trailing_code": "import { platformIOS } from '@rock-js/platform-ios';\nexport default {platforms: {ios: platformIOS({sourceDir: 'apple'})}};\nconsole.log(1);\n",
+  "twice_key": "import { platformIOS } from '@rock-js/platform-ios';\nexport default {platforms: {ios: platformIOS({sourceDir: 'a', sourceDir: 'b'})}};\n",
+  "wrong_module": "import { platformIOS } from '@rock-js/platform-android';\nexport default {platforms: {ios: platformIOS({sourceDir: 'apple'})}};\n"
+ }
+}

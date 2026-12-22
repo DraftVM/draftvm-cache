@@ -1,0 +1,46 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --locked -p draftvm-cache
+      - name: The Gradle cache starts, stores and serves on Linux
+        run: |
+          d=$(mktemp -d); (umask 077; echo s3cret > "$d/secret")
+          target/debug/draftvm-cache cas --root "$d/cache" --xcode-build gradle --socket "$d/s" --gradle-listen 127.0.0.1:5071 --gradle-secret "$d/secret" &
+          url=http://127.0.0.1:5071/cache/app/v1/0123456789abcdef0123456789abcdef
+          head -c 100000 /dev/urandom > "$d/in"
+          curl -sf --retry 20 --retry-connrefused --retry-delay 1 -u draftvm:s3cret -T "$d/in" "$url"
+          curl -sf -u draftvm:s3cret "$url" | cmp - "$d/in"
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$url")" = 401
+          kill -TERM %1; wait %1
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: The recipe rules' reference passes its own tests and still writes the golden files
+        working-directory: crates/core/testdata/apppack
+        run: |
+          for t in reference/*.test.py; do python3 -I "$t" > /tmp/out || { cat /tmp/out; exit 1; }; done
+          python3 -I golden.py | cmp - recipe-golden.json
+          python3 -I golden.py config | cmp - config-golden.json
