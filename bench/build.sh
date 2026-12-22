@@ -1,6 +1,7 @@
 #!/bin/bash
 # build.sh <plain|xcode|ours> <rn|swift> <case> : one build until the app is launched on the simulator; one result line.
 set -euo pipefail
+DEVELOPER_DIR=$(xcode-select -p); export DEVELOPER_DIR
 arm=$1 app=$2 case=$3; cd ~/w/app
 now() { perl -MTime::HiRes=time -e 'print time'; }
 if [ "$app" = rn ]; then c=(--workspace ios/BareShape.xcworkspace --scheme BareShape); native=ios/BareShape/AppDelegate.swift other=App.tsx
