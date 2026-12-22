@@ -10,6 +10,8 @@ else
   git remote add origin https://github.com/Ranchero-Software/NetNewsWire.git
   git fetch -q --depth 1 origin b29077014fbf81f9941495d49d03e9f02cd5c8f9; git checkout -q FETCH_HEAD
   git submodule update -q --init --depth 1
+  # generated once per run: it holds a random salt, which would make every job a changed app
+  cp "$GITHUB_WORKSPACE/SecretKey.swift" Modules/Secrets/Sources/Secrets/
 fi
 udid=$(xcrun simctl create bench "iPhone 17 Pro" com.apple.CoreSimulator.SimRuntime.iOS-26-5)
 xcrun simctl bootstatus "$udid" -b > /dev/null

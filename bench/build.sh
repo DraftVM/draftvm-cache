@@ -30,7 +30,7 @@ fi
 t1=$(now)
 echo "RESULT $arm $app $case exit=$ok build=$(perl -e "printf '%.1f', $t1-$t0")s"
 grep -E '^(pack|cache|fill):' "$log" | cut -c1-500 || true
-[ $ok = 0 ] || { grep -E 'error|draftvm:' "$log" | head -20; tail -30 "$log"; tail -5 ~/cas.log 2> /dev/null; exit 1; }
+[ $ok = 0 ] || { echo "== errors"; grep -E 'error|draftvm:' "$log" | cut -c1-600 | head -20 || true; echo "== log end"; tail -40 "$log" | cut -c1-900; echo "== service"; tail -5 ~/cas.log || true; exit 1; }
 if [ "$arm" = ours ] && [ "$case" = seed ]; then
   while pgrep -f 'xcodebuild|--fill' > /dev/null; do sleep 2; done; pkill -TERM -f 'draftvm-cache cas'; sleep 2
 fi
