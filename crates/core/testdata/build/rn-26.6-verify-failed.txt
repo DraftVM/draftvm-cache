@@ -1,0 +1,110 @@
+Cache miss
+In file included from @CO@/node_modules/react-native/React/Fabric/Mounting/ComponentViews/ScrollView/RCTVirtualViewContainerState.mm:9:
+In file included from @KEPT@/Build/Products/Debug-iphonesimulator/React-RCTFabric/RCTFabric.framework/Headers/React/RCTScrollViewComponentView.h:12:
+In file included from @KEPT@/Build/Products/Debug-iphonesimulator/React-RCTFabric/RCTFabric.framework/Headers/React/RCTMountingTransactionObserving.h:10:
+In file included from @KEPT@/Build/Products/Debug-iphonesimulator/React-Fabric/React_Fabric.framework/Headers/react/renderer/mounting/MountingTransaction.h:10:
+@KEPT@/Build/Products/Debug-iphonesimulator/React-Fabric/React_Fabric.framework/Headers/react/renderer/mounting/ShadowViewMutation.h:46:7: warning: declaration is marked with '@deprecated' command but does not have a deprecation attribute [-Wdocumentation-deprecated-sync]
+   46 |    * @deprecated Pass parentTag instead of parentShadowView.
+      |      ~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+@KEPT@/Build/Products/Debug-iphonesimulator/React-Fabric/React_Fabric.framework/Headers/react/renderer/mounting/ShadowViewMutation.h:48:3: note: add a deprecation attribute to the declaration to silence this warning
+   48 |   static ShadowViewMutation InsertMutation(const ShadowView &parentShadowView, ShadowView childShadowView, int index)
+      |   ^
+      |   FMT_DEPRECATED 
+Cache miss
+
+SwiftVerifyEmittedModuleInterface normal arm64 Verifying\ emitted\ module\ interface\ NitroMmkv.private.swiftinterface @KEPT@/Build/Intermediates.noindex/Pods.build/Debug-iphonesimulator/NitroMmkv.build/Objects-normal/arm64/NitroMmkv.private.swiftinterface (in target 'NitroMmkv' from project 'Pods')
+@KEPT@/Build/Products/Debug-iphonesimulator/NitroMmkv/NitroMmkv.framework/Headers/Configuration.hpp:11:10: note: while building module 'NitroModules' imported from @KEPT@/Build/Products/Debug-iphonesimulator/NitroMmkv/NitroMmkv.framework/Headers/Configuration.hpp:11:
+  9 | 
+ 10 | #if __has_include(<NitroModules/JSIConverter.hpp>)
+ 11 | #include <NitroModules/JSIConverter.hpp>
+    |          `- note: while building module 'NitroModules' imported from @KEPT@/Build/Products/Debug-iphonesimulator/NitroMmkv/NitroMmkv.framework/Headers/Configuration.hpp:11:
+ 12 | #else
+ 13 | #error NitroModules cannot be found! Are you sure you installed NitroModules properly?
+
+<module-includes>:1:9: note: in file included from <module-includes>:1:
+1 | #import "Headers/NitroModules-umbrella.h"
+  |         `- note: in file included from <module-includes>:1:
+2 | #import "Headers/NitroModules-Swift.h"
+3 | 
+
+@KEPT@/Build/Products/Debug-iphonesimulator/NitroModules/NitroModules.framework/Headers/NitroModules-umbrella.h:14:9: note: in file included from @KEPT@/Build/Products/Debug-iphonesimulator/NitroModules/NitroModules.framework/Headers/NitroModules-umbrella.h:14:
+12 | 
+13 | #import "AnyMap.hpp"
+14 | #import "ArrayBuffer.hpp"
+   |         `- note: in file included from @KEPT@/Build/Products/Debug-iphonesimulator/NitroModules/NitroModules.framework/Headers/NitroModules-umbrella.h:14:
+15 | #import "HybridObject.hpp"
+16 | #import "Null.hpp"
+
+@KEPT@/Build/Products/Debug-iphonesimulator/NitroModules/NitroModules.framework/Headers/ArrayBuffer.hpp:10:10: error: 'BorrowingReference.hpp' file not found
+  8 | #pragma once
+  9 | 
+ 10 | #include "BorrowingReference.hpp"
+    |          `- error: 'BorrowingReference.hpp' file not found
+ 11 | #include "NitroDefines.hpp"
+ 12 | #include <jsi/jsi.h>
+    |          `- note: while building module 'jsi' imported from @KEPT@/Build/Products/Debug-iphonesimulator/NitroModules/NitroModules.framework/Headers/ArrayBuffer.hpp:12:
+ 13 | #include <thread>
+ 14 | #include <vector>
+
+@KEPT@/Build/Products/Debug-iphonesimulator/NitroMmkv/NitroMmkv.framework/Headers/Configuration.hpp:11:10: note: while building module 'NitroModules' imported from @KEPT@/Build/Products/Debug-iphonesimulator/NitroMmkv/NitroMmkv.framework/Headers/Configuration.hpp:11:
+  9 | 
+ 10 | #if __has_include(<NitroModules/JSIConverter.hpp>)
+ 11 | #include <NitroModules/JSIConverter.hpp>
+    |          `- note: while building module 'NitroModules' imported from @KEPT@/Build/Products/Debug-iphonesimulator/NitroMmkv/NitroMmkv.framework/Headers/Configuration.hpp:11:
+ 12 | #else
+ 13 | #error NitroModules cannot be found! Are you sure you installed NitroModules properly?
+
+<module-includes>:1:9: note: in file included from <module-includes>:1:
+1 | #import "Headers/React-jsi-umbrella.h"
+  |         `- note: in file included from <module-includes>:1:
+2 | 
+
+@KEPT@/Build/Products/Debug-iphonesimulator/React-jsi/jsi.framework/Headers/React-jsi-umbrella.h:18:9: note: in file included from @KEPT@/Build/Products/Debug-iphonesimulator/React-jsi/jsi.framework/Headers/React-jsi-umbrella.h:18:
+16 | #import "jsi-inl.h"
+17 | #import "jsi.h"
+18 | #import "JSIDynamic.h"
+   |         `- note: in file included from @KEPT@/Build/Products/Debug-iphonesimulator/React-jsi/jsi.framework/Headers/React-jsi-umbrella.h:18:
+19 | #import "jsilib.h"
+20 | #import "threadsafe.h"
+
+@KEPT@/Build/Products/Debug-iphonesimulator/React-jsi/jsi.framework/Headers/JSIDynamic.h:10:10: error: 'folly/dynamic.h' file not found
+ 8 | #pragma once
+ 9 | 
+10 | #include <folly/dynamic.h>
+   |          |- error: 'folly/dynamic.h' file not found
+   |          `- note: did not find header 'dynamic.h' in framework 'folly' (loaded from '@KEPT@/Build/Products/Debug-iphonesimulator/RCT-Folly')
+11 | #include <jsi/jsi.h>
+12 | 
+
+<module-includes>:1:9: note: in file included from <module-includes>:1:
+1 | #import "Headers/NitroMmkv-umbrella.h"
+  |         `- note: in file included from <module-includes>:1:
+2 | 
+
+@KEPT@/Build/Products/Debug-iphonesimulator/NitroMmkv/NitroMmkv.framework/Headers/NitroMmkv-umbrella.h:13:9: note: in file included from @KEPT@/Build/Products/Debug-iphonesimulator/NitroMmkv/NitroMmkv.framework/Headers/NitroMmkv-umbrella.h:13:
+11 | #endif
+12 | 
+13 | #import "Configuration.hpp"
+   |         `- note: in file included from @KEPT@/Build/Products/Debug-iphonesimulator/NitroMmkv/NitroMmkv.framework/Headers/NitroMmkv-umbrella.h:13:
+14 | #import "EncryptionType.hpp"
+15 | #import "HybridMMKVFactorySpec.hpp"
+
+@KEPT@/Build/Products/Debug-iphonesimulator/NitroMmkv/NitroMmkv.framework/Headers/Configuration.hpp:11:10: error: could not build module 'NitroModules'
+  9 | 
+ 10 | #if __has_include(<NitroModules/JSIConverter.hpp>)
+ 11 | #include <NitroModules/JSIConverter.hpp>
+    |          `- error: could not build module 'NitroModules'
+ 12 | #else
+ 13 | #error NitroModules cannot be found! Are you sure you installed NitroModules properly?
+
+@KEPT@/Build/Intermediates.noindex/Pods.build/Debug-iphonesimulator/NitroMmkv.build/Objects-normal/arm64/NitroMmkv.private.swiftinterface:6:19: error: could not build Objective-C module 'NitroMmkv'
+ 4 | // swift-module-flags-ignorable:  -formal-cxx-interoperability-mode=swift-6 -interface-compiler-version 6.3.3
+ 5 | import Foundation
+ 6 | @_exported import NitroMmkv
+   |                   `- error: could not build Objective-C module 'NitroMmkv'
+ 7 | import NitroModules
+ 8 | import Swift
+
+@KEPT@/Build/Intermediates.noindex/Pods.build/Debug-iphonesimulator/NitroMmkv.build/Objects-normal/arm64/NitroMmkv.private.swiftinterface:1:1: error: failed to verify module interface of 'NitroMmkv' due to the errors above; the textual interface may be broken by project issues or a compiler bug
+ 1 | // swift-interface-format-version: 1.0
+   | `- error: failed to verify module interface of 'NitroMmkv' due to the errors above; the textual interface may be broken by project issues or a compiler bug

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="draftvm-cache">
+  <style>
+    .fg { fill: #0f1419 } .fg2 { fill: #39434e } .ac { fill: #0b7f90 } .ac2 { fill: #086675 } .ac3 { fill: #0a4f5b }
+    @media (prefers-color-scheme: dark) {
+      .fg { fill: #edf0f3 } .fg2 { fill: #aeb8c2 } .ac { fill: #5cc6d6 } .ac2 { fill: #39a5b6 } .ac3 { fill: #2a8494 }
+    }
+  </style>
+  <path class="fg" d="M8 41.5 30.8 54.6V61L8 47.9Z"/><path class="fg2" d="M56 41.5 33.2 54.6V61L56 47.9Z"/>
+  <path class="fg" d="M8 30 30.8 43.1V49.5L8 36.4Z"/><path class="fg2" d="M56 30 33.2 43.1V49.5L56 36.4Z"/>
+  <path class="ac2" d="M8 18.5 30.8 31.6V38L8 24.9Z"/><path class="ac3" d="M56 18.5 33.2 31.6V38L56 24.9Z"/>
+  <path class="ac" d="M32 3 55 16.2 32 29.4 9 16.2Z"/>
+</svg>

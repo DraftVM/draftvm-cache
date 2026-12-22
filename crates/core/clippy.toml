@@ -1,0 +1,10 @@
+# This file replaces the workspace clippy.toml for this package, so its two lines come first.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+# One spawn at a time, tests included: why is src/one_spawn.rs's doc.
+disallowed-methods = [
+    { path = "std::process::Command::spawn", reason = "crate::one_spawn::spawn, one at a time" },
+    { path = "std::process::Command::output", reason = "crate::one_spawn::output, one at a time; it sets stdin, stdout and stderr itself" },
+    { path = "std::process::Command::status", reason = "crate::one_spawn::spawn, then wait (a test: one_spawn::status), one at a time" },
+    { path = "std::io::pipe", reason = "crate::one_spawn::pipe, made with no spawn inside" },
+]

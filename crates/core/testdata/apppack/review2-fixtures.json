@@ -1,0 +1,204 @@
+{
+ "configs": {
+  "exp_comma": "module.exports = ({}, {project: {ios: {sourceDir: 'apple'}}});",
+  "exp_const_delete": "const config = {project: {ios: {sourceDir: 'ios'}}};\ndelete config.project;\nmodule.exports = config;",
+  "exp_const_deps_set": "const config = {dependencies: {}};\nconfig.dependencies = other;\nmodule.exports = config;",
+  "exp_const_instanceof": "const config = {project: {ios: {sourceDir: 'decoy'}}};\nmodule.exports = config instanceof Array;",
+  "exp_const_project_set": "const config = {};\nconfig.project = {ios: {}};\nmodule.exports = config;",
+  "exp_const_reassign_via_deps": "const config = {dependencies: {}};\nconfig.dependencies = config;\nmodule.exports = config;",
+  "exp_deps_member_alias": "module.exports = {project: {ios: {}}, dependencies: {}};\nconst d = module.exports.dependencies;\nd.x = 1;",
+  "exp_dup_ios": "module.exports = {project: {ios: {sourceDir: 'decoy'}, ios: {}}};",
+  "exp_dup_project": "module.exports = {project: {ios: {sourceDir: 'decoy'}}, project: {}};",
+  "exp_early_return": "if (!process.env.DECOY) return;\nmodule.exports = {project: {ios: {sourceDir: 'decoy'}}};",
+  "exp_exports_alias": "exports = module.exports;\nexports.project = {ios: {sourceDir: 'apple'}};",
+  "exp_if_zero": "if (0) module.exports = {project: {ios: {sourceDir: 'decoy'}}};",
+  "exp_in_unused_function": "function unused() { module.exports = {project: {ios: {sourceDir: 'decoy'}}}; }",
+  "exp_key_after_comment": "module.exports = {/* c */ project: {ios: {sourceDir: 'apple'}}};",
+  "exp_key_after_method": "module.exports = {a() { return 1; }, project: {ios: {sourceDir: 'apple'}}};",
+  "exp_key_after_spread_in_deps": "module.exports = {dependencies: {...a, project: {ios: {sourceDir: 'apple'}}}};",
+  "exp_module_bracket": "module['exports'] = {project: {ios: {sourceDir: 'apple'}}};",
+  "exp_object_assign": "module.exports = {};\nObject.assign(module.exports, {project: {ios: {sourceDir: 'apple'}}});",
+  "exp_project_in_deps": "module.exports = {dependencies: {project: {ios: {sourceDir: 'apple'}}}};",
+  "exp_trailing_and": "module.exports = {project: {ios: {sourceDir: 'decoy'}}} && {};",
+  "exp_trailing_index": "module.exports = {dependencies: {project: {ios: {sourceDir: 'apple'}}}}['dependencies'];",
+  "exp_trailing_member": "module.exports = {dependencies: {project: {ios: {sourceDir: 'apple'}}}}.dependencies;",
+  "exp_trailing_member_esm": "export default {dependencies: {project: {ios: {sourceDir: 'apple'}}}}.dependencies;",
+  "exp_ts_export_eq": "export = {project: {ios: {sourceDir: 'apple'}}};",
+  "exp_with": "with (module) { exports = {project: {ios: {sourceDir: 'apple'}}}; }",
+  "hlp_call_in_paren_name": "const path = require('path');\nconst rootOf = (name) => path.dirname(require.resolve(`${name}/package.json`));\nmodule.exports = {dependencies: {x: {root: (rootOf)('./x')}}};",
+  "hlp_call_then_call": "const path = require('path');\nconst rootOf = (name) => path.dirname(require.resolve(`${name}/package.json`));\nmodule.exports = {dependencies: {x: {root: rootOf('lib-b')('./x')}}};",
+  "hlp_called_before": "const path = require('path');\nconst r = rootOf('lib-b');\nconst rootOf = (name) => path.dirname(require.resolve(`${name}/package.json`));\nmodule.exports = {dependencies: {x: {root: r}}};",
+  "hlp_comma_arg": "const path = require('path');\nconst rootOf = (name) => path.dirname(require.resolve(`${name}/package.json`));\nmodule.exports = {dependencies: {x: {root: rootOf(('lib-b', './x'))}}};",
+  "hlp_curried": "const path = require('path');\nconst rootOf = (name) => (q) => require.resolve(`${q}/package.json`);\nmodule.exports = {dependencies: {x: {root: rootOf('lib-b')('./local')}}};",
+  "hlp_escape_x": "const path = require('path');\nconst rootOf = (name) => path.dirname(require.resolve(`${name}/package.json`));\nmodule.exports = {dependencies: {x: {root: rootOf('\\x2e\\x2e/x')}}};",
+  "hlp_getter": "const path = require('path');\nconst rootOf = (name) => path.dirname(require.resolve(`${name}/package.json`));\nmodule.exports = {dependencies: {x: {get root() { return rootOf('lib-b'); }}}};",
+  "hlp_hoisted_var": "const path = require('path');\nconst rootOf = (name) => path.dirname(require.resolve(`${name}/package.json`));\nfunction g() { return rootOf('./x'); var rootOf; }\nmodule.exports = {dependencies: {x: {root: rootOf('lib-b')}}};",
+  "hlp_inner_arrow_uses_q": "const path = require('path');\nconst rootOf = (name) => ((q) => require.resolve(`${q}/package.json`))('./local');\nmodule.exports = {dependencies: {x: {root: rootOf('lib-b')}}};",
+  "hlp_inner_default_arrow": "const path = require('path');\nconst rootOf = (name) => ((q = './x') => require.resolve(`${name}/package.json`))();\nmodule.exports = {dependencies: {x: {root: rootOf('lib-b')}}};",
+  "hlp_label": "const path = require('path');\nconst rootOf = (name) => path.dirname(require.resolve(`${name}/package.json`));\nrootOf: for (;;) { break rootOf; }\nmodule.exports = {dependencies: {x: {root: rootOf('lib-b')}}};",
+  "hlp_node_climb": "const path = require('path');\nconst rootOf = (name) => path.dirname(require.resolve(`${name}/package.json`));\nmodule.exports = {dependencies: {x: {root: rootOf('node:fs/../x')}}};",
+  "hlp_nul": "const path = require('path');\nconst rootOf = (name) => path.dirname(require.resolve(`${name}/package.json`));\nmodule.exports = {dependencies: {x: {root: rootOf('a\u0000b')}}};",
+  "hlp_param_space": "const path = require('path');\nconst rootOf = (name) => require.resolve(`${ name }/package.json`);\nmodule.exports = {dependencies: {x: {root: rootOf('lib-b')}}};",
+  "hlp_paren_arg": "const path = require('path');\nconst rootOf = (name) => path.dirname(require.resolve(`${name}/package.json`));\nmodule.exports = {dependencies: {x: {root: rootOf(('./x'))}}};",
+  "hlp_property": "const path = require('path');\nconst rootOf = (name) => path.dirname(require.resolve(`${name}/package.json`));\nmodule.exports = {dependencies: {x: {rootOf: 1, root: rootOf('lib-b')}}};",
+  "hlp_rest_continuation": "const path = require('path');\nconst rootOf = (name) => require.resolve(`${name}/.\\\n./x`);\nmodule.exports = {dependencies: {x: {root: rootOf('a')}}};",
+  "hlp_rest_empty_subst": "const path = require('path');\nconst rootOf = (name) => require.resolve(`${name}/.${''}./x`);\nmodule.exports = {dependencies: {x: {root: rootOf('a')}}};",
+  "hlp_rest_percent": "const path = require('path');\nconst rootOf = (name) => require.resolve(`${name}/%2e%2e/x`);\nmodule.exports = {dependencies: {x: {root: rootOf('a')}}};",
+  "hlp_shorthand": "const path = require('path');\nconst rootOf = (name) => path.dirname(require.resolve(`${name}/package.json`));\nmodule.exports = {dependencies: {x: {rootOf}}};",
+  "hlp_string_concat_arg": "const path = require('path');\nconst rootOf = (name) => path.dirname(require.resolve(`${name}/package.json`));\nmodule.exports = {dependencies: {x: {root: rootOf('lib-b' + s)}}};",
+  "hlp_typeof": "const path = require('path');\nconst rootOf = (name) => path.dirname(require.resolve(`${name}/package.json`));\nconst t = typeof rootOf;\nmodule.exports = {dependencies: {x: {root: rootOf('lib-b')}}};",
+  "lex_bom": "\ufeffmodule.exports = {project: {ios: {sourceDir: 'apple'}}};",
+  "lex_crlf_template": "const a = `x\r\ny}`;\r\nmodule.exports = {project: {ios: {sourceDir: 'apple'}}};",
+  "lex_division": "const a = 4 / 2;\nmodule.exports = {};",
+  "lex_feff_key": "module.exports = {project\ufeff: {ios: {sourceDir: 'apple'}}};",
+  "lex_hashbang_tick": "#!`\nconst on = process.env.NO_X; const t = ``; // `\nmodule.exports = {dependencies: {x: {platforms: {ios: on ? null : {}}}}};",
+  "lex_hashbang_words": "#!node\nmodule.exports = {project: {ios: {sourceDir: 'apple'}}};",
+  "lex_html_close_in_subst": "const x = `${1\n--> }`\n}`; const on = process.env.NO_X; const y = `/* `; /* */\nmodule.exports = {dependencies: {x: {platforms: {ios: on ? null : {}}}}};",
+  "lex_html_open_in_subst": "const x = `${1 <!-- }`\n}`; const on = process.env.NO_X; const y = `/* `; /* */\nmodule.exports = {dependencies: {x: {platforms: {ios: on ? null : {}}}}};",
+  "lex_line_continuation": "const a = 'x\\\ny';\nmodule.exports = {project: {ios: {sourceDir: 'apple'}}};",
+  "lex_ls_in_string": "const a = 'x\u2028';\nmodule.exports = {project: {ios: {sourceDir: 'apple'}}};",
+  "lex_script_close": "const a = '</script>';\nmodule.exports = {project: {ios: {sourceDir: 'apple'}}};",
+  "lex_subst_object": "const a = `${ {b: 1}.b }`;\nmodule.exports = {project: {ios: {sourceDir: 'apple'}}};",
+  "lex_template_braces": "const a = `}{${b}{`;\nmodule.exports = {project: {ios: {sourceDir: 'apple'}}};",
+  "lex_unterminated": "const a = 'x;\nmodule.exports = {project: {ios: {sourceDir: 'apple'}}};",
+  "lex_zwj_key": "module.exports = {project: {i\u200dos: {sourceDir: 'apple'}}};",
+  "res_helper_probe": "const has = (n) => { try { require.resolve(`${n}/on.js`); return true; } catch (e) { return false; } };\nmodule.exports = {dependencies: {x: {platforms: {ios: has('flags') ? {} : null}}}};",
+  "res_paths_local": "let on = false;\ntry { require.resolve('flags/on.js', {paths: [__dirname + '/local']}); on = true; } catch (e) {}\nmodule.exports = {dependencies: {x: {platforms: {ios: on ? {} : null}}}};",
+  "res_workspace_file": "let on = false;\ntry { require.resolve('flags/on.js'); on = true; } catch (e) {}\nmodule.exports = {dependencies: {x: {platforms: {ios: on ? {} : null}}}};",
+  "res_workspace_main": "let on = false;\ntry { require.resolve('flags'); on = true; } catch (e) {}\nmodule.exports = {dependencies: {x: {platforms: {ios: on ? {} : null}}}};"
+ },
+ "locks": {
+  "berry_alias_scoped": [
+   "yarn.lock",
+   "react-native-config",
+   "\"@my/rnc@npm:react-native-config@^1.5.0\":\n  version: 1.5.0\n  resolution: \"react-native-config@npm:1.5.0\"\n",
+   true
+  ],
+  "berry_alias_to_scoped": [
+   "yarn.lock",
+   "@scope/target",
+   "\"x@npm:@scope/target@^1.0.0\":\n  version: 1.0.0\n  resolution: \"@scope/target@npm:1.0.0\"\n",
+   true
+  ],
+  "berry_patch": [
+   "yarn.lock",
+   "react-native-config",
+   "\"react-native-config@patch:react-native-config@npm%3A1.5.0#./p.patch::locator=x\":\n  version: 1.5.0\n",
+   true
+  ],
+  "bun_alias_git": [
+   "bun.lock",
+   "react-native-config",
+   "{\n  \"packages\": {\n    \"rnc\": [\"react-native-config@github:me/react-native-config#abc\", {}, \"abc\"],\n  }\n}\n",
+   true
+  ],
+  "bun_alias_scoped": [
+   "bun.lock",
+   "react-native-config",
+   "{\n  \"packages\": {\n    \"@my/rnc\": [\"react-native-config@1.5.0\", \"\", {}, \"sha512-x\"],\n  }\n}\n",
+   true
+  ],
+  "bun_alias_to_scoped": [
+   "bun.lock",
+   "@scope/target",
+   "{\n  \"packages\": {\n    \"x\": [\"@scope/target@1.0.0\", \"\", {}, \"sha512-x\"],\n  }\n}\n",
+   true
+  ],
+  "npm1_alias_scoped": [
+   "package-lock.json",
+   "react-native-config",
+   "{\n  \"dependencies\": {\n    \"@my/rnc\": {\n      \"version\": \"npm:react-native-config@1.5.0\"\n    }\n  }\n}\n",
+   true
+  ],
+  "npm3_alias_minified": [
+   "package-lock.json",
+   "react-native-config",
+   "{\"packages\":{\"node_modules/rnc\":{\"name\":\"react-native-config\",\"version\":\"1.5.0\"}}}",
+   true
+  ],
+  "npm3_alias_scoped": [
+   "package-lock.json",
+   "react-native-config",
+   "{\n  \"packages\": {\n    \"node_modules/@my/rnc\": {\n      \"name\": \"react-native-config\",\n      \"version\": \"1.5.0\"\n    }\n  }\n}\n",
+   true
+  ],
+  "npm3_alias_to_scoped": [
+   "package-lock.json",
+   "@scope/target",
+   "{\n  \"packages\": {\n    \"node_modules/x\": {\n      \"name\": \"@scope/target\",\n      \"version\": \"1.0.0\"\n    }\n  }\n}\n",
+   true
+  ],
+  "npm3_workspace_link": [
+   "package-lock.json",
+   "react-native-config",
+   "{\n  \"packages\": {\n    \"node_modules/rnc\": {\n      \"resolved\": \"packages/config\",\n      \"link\": true\n    },\n    \"packages/config\": {\n      \"name\": \"react-native-config\",\n      \"version\": \"1.5.0\"\n    }\n  }\n}\n",
+   true
+  ],
+  "pnpm54_alias_importer": [
+   "pnpm-lock.yaml",
+   "react-native-config",
+   "lockfileVersion: 5.4\n\nimporters:\n\n  .:\n    specifiers:\n      rnc: npm:react-native-config@^1.5.0\n    dependencies:\n      rnc: /react-native-config/1.5.0_react-native@0.70.0\n",
+   true
+  ],
+  "pnpm54_specifier_only": [
+   "pnpm-lock.yaml",
+   "react-native-config",
+   "lockfileVersion: 5.4\n\nimporters:\n\n  .:\n    specifiers:\n      rnc: npm:react-native-config@^1.5.0\n",
+   false
+  ],
+  "pnpm6_alias_importer": [
+   "pnpm-lock.yaml",
+   "react-native-config",
+   "lockfileVersion: '6.0'\n\nimporters:\n\n  apps/mobile:\n    dependencies:\n      rnc:\n        specifier: npm:react-native-config@^1.5.0\n        version: /react-native-config@1.5.0\n",
+   true
+  ],
+  "pnpm9_alias_git": [
+   "pnpm-lock.yaml",
+   "react-native-config",
+   "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      rnc:\n        specifier: github:me/react-native-config#abc\n        version: react-native-config@https://codeload.github.com/me/react-native-config/tar.gz/abc\n\npackages:\n\n  react-native-config@https://codeload.github.com/me/react-native-config/tar.gz/abc:\n    resolution: {tarball: https://codeload.github.com/me/react-native-config/tar.gz/abc}\n    version: 1.5.0\n",
+   true
+  ],
+  "pnpm9_alias_scoped": [
+   "pnpm-lock.yaml",
+   "react-native-config",
+   "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      '@my/rnc':\n        specifier: npm:react-native-config@^1.5.0\n        version: react-native-config@1.5.0(react-native-windows@0.70.0)\n",
+   true
+  ],
+  "pnpm_catalog_only": [
+   "pnpm-lock.yaml",
+   "react-native-config",
+   "lockfileVersion: '9.0'\n\ncatalogs:\n  default:\n    react-native-config:\n      specifier: ^1.5.0\n      version: 1.5.0\n",
+   false
+  ],
+  "pnpm_flow_alias": [
+   "pnpm-lock.yaml",
+   "react-native-config",
+   "importers:\n  .:\n    dependencies: {rnc: {specifier: 'npm:react-native-config@1.5.0', version: react-native-config@1.5.0}}\n",
+   true
+  ],
+  "pnpm_flow_importer": [
+   "pnpm-lock.yaml",
+   "react-native-config",
+   "importers:\n  .: {dependencies: {react-native-config: {specifier: 1.5.0, version: 1.5.0}}}\n",
+   true
+  ],
+  "pnpm_flow_quoted_scoped": [
+   "pnpm-lock.yaml",
+   "react-native-config",
+   "importers:\n  .:\n    dependencies: {'@a/b': {specifier: 1.0.0, version: 1.0.0}, 'react-native-config': {specifier: 1.5.0, version: 1.5.0}}\n",
+   true
+  ],
+  "pnpm_transitive_snapshot": [
+   "pnpm-lock.yaml",
+   "react-native-config",
+   "lockfileVersion: '9.0'\n\nsnapshots:\n\n  wrapper@1.0.0(react-native@0.76.0):\n    dependencies:\n      react-native-config: 1.5.0(react-native-windows@0.70.0)\n",
+   true
+  ],
+  "yarn1_alias_git": [
+   "yarn.lock",
+   "react-native-config",
+   "# yarn lockfile v1\n\n\n\"rnc@github:me/react-native-config\":\n  version \"1.5.0\"\n  resolved \"https://codeload.github.com/me/react-native-config/tar.gz/abc\"\n",
+   true
+  ]
+ }
+}

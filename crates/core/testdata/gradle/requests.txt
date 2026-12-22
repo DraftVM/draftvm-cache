@@ -1,0 +1,24 @@
+# Gradle 9.7.1's two requests to its HttpBuildCache, each head as it crossed the wire, header for header in its order,
+# captured by a logging proxy from Now in Android's :app:assembleDemoDebug (AGP 9.3.2, JDK 21.0.13.1, an M5 Pro) on
+# 2026-12-13. Every one of the build's 295 PUTs named its
+# Content-Length; none was chunked and none sent Expect. Placeholders: <key>, <length>, <credential>, the Authorization
+# value. `service::gradle::tests` replays both on one connection. A block is a request; lines before the first are this.
+
+PUT /cache/nia/agp-9.3.2_gradle-9.7.1_jdk-21/<key> HTTP/1.1
+Content-Type: application/vnd.gradle.build-cache-artifact.v2
+X-Gradle-Version: 9.7.1
+Content-Length: <length>
+Host: 127.0.0.1:5072
+Connection: Keep-Alive
+User-Agent: Gradle/9.7.1 (Mac OS X;26.7.2;aarch64) (Homebrew;21.0.13.1;21.0.13.1)
+Accept-Encoding: gzip,deflate
+Authorization: <credential>
+
+GET /cache/nia/agp-9.3.2_gradle-9.7.1_jdk-21/<key> HTTP/1.1
+Accept: application/vnd.gradle.build-cache-artifact.v2, */*
+X-Gradle-Version: 9.7.1
+Host: 127.0.0.1:5072
+Connection: Keep-Alive
+User-Agent: Gradle/9.7.1 (Mac OS X;26.7.2;aarch64) (Homebrew;21.0.13.1;21.0.13.1)
+Accept-Encoding: gzip,deflate
+Authorization: <credential>

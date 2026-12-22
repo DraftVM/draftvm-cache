@@ -1,0 +1,67 @@
+// draftvm-cache's own service, on the same socket as the two LLVM services beside it: what each user's builds hit
+// and missed, and the state of the store. Read-only apart from Record, which a build calls once at its end.
+
+syntax = "proto3";
+
+package draftvm.buildcache.v1;
+
+service Counts {
+  rpc Get(CountsRequest) returns (CountsReply) {}
+  rpc Stats(StatsRequest) returns (StatsReply) {}
+  rpc Record(RecordRequest) returns (RecordReply) {}
+}
+
+message RecordRequest {
+  string cache_status = 1;
+  string pack_status = 2;
+  string pack_reason = 3;
+}
+
+message RecordReply {}
+
+message CountsRequest { uint32 uid = 1; }
+
+message CountsReply {
+  uint64 hits = 1;
+  uint64 misses = 2;
+  uint64 saves = 3;
+  uint64 puts = 4;
+  uint64 bytes_in = 5;
+  uint64 bytes_out = 6;
+  uint64 started_unix_ms = 7;
+  string xcode_build = 8;
+}
+
+message StatsRequest {}
+
+message StatsReply {
+  uint64 blobs = 1;
+  uint64 blob_bytes = 2;
+  uint64 keys = 3;
+  uint64 rpcs = 4;
+  double rpc_p50_ms = 5;
+  double rpc_p99_ms = 6;
+  uint64 started_unix_ms = 7;
+  uint64 unsupported_calls = 8;
+  uint64 save_path_refusals = 9;
+  uint64 unverified = 10;
+  uint64 bad_blobs = 11;
+  uint64 loads_cloned = 12;
+  uint64 saves_cloned = 13;
+  uint64 clone_fallbacks = 14;
+  uint64 refused_puts = 15;
+  uint64 module_caches = 16;
+  uint64 module_cache_bytes = 17;
+  map<string, uint64> builds = 18;
+  map<string, uint64> packs = 19;
+  uint64 gradle_hits = 20;
+  uint64 gradle_misses = 21;
+  uint64 gradle_puts = 22;
+  uint64 gradle_bytes_in = 23;
+  uint64 gradle_bytes_out = 24;
+  uint64 gradle_refused = 25;
+  uint64 gradle_failed = 26;
+  uint64 gradle_unauthorized = 27;
+  uint64 gradle_connections_open = 28;
+  uint64 gradle_artifacts_in_flight = 29;
+}

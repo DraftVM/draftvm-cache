@@ -1,0 +1,24 @@
+# A Gradle cache namespace's two segments and whether the front end takes them: `wire::target` holds
+# to every row. One row a line:
+# taken or refused, the app, the env digest, tab-separated.
+taken	app	d1
+taken	a.b-c_D9	e.f
+taken	x	_d
+refused	_x	d
+refused	_	d
+refused	.	d
+refused	..	d
+refused	a	.
+refused	a	..
+taken	..a	d
+taken	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	d
+taken	a	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+refused	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	d
+refused	a	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+refused		d
+refused	a	
+refused	a/b	d
+refused	a$b	d
+refused	a b	d
+refused	a%2e	d
+refused	é	d

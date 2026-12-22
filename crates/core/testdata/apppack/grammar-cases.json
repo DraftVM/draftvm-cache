@@ -1,0 +1,534 @@
+[
+ {
+  "production": "a 'use strict' directive",
+  "accept": "'use strict';\nmodule.exports = {};",
+  "reject": "'use strict'\n('x');\nmodule.exports = {};",
+  "kind": "tree",
+  "why": "line 1: an expression statement (`'use strict'`)"
+ },
+ {
+  "production": "a const declaration",
+  "accept": "const a = 'x';\nmodule.exports = {};",
+  "reject": "let a = 'x';\nmodule.exports = {};",
+  "kind": "tree",
+  "why": "line 1: a `let` declaration"
+ },
+ {
+  "production": "a const with a type",
+  "accept": "const c: Config = {};\nexport default c;",
+  "reject": "const c: Partial<Config> = {};\nexport default c;",
+  "kind": "tree",
+  "why": "line 1: `<` where `=` should come"
+ },
+ {
+  "production": "a const declared once",
+  "accept": "const a = 1;\nconst b = 2;\nmodule.exports = {};",
+  "reject": "const a = 1;\nconst a = 2;\nmodule.exports = {};",
+  "kind": "tree",
+  "why": "line 2: `a` declared twice"
+ },
+ {
+  "production": "a const of a name the module gives",
+  "accept": "const dir = 'x';\nmodule.exports = {};",
+  "reject": "const __dirname = 'x';\nmodule.exports = {};",
+  "kind": "tree",
+  "why": "line 1: `__dirname` declared, a name the reader does not bind"
+ },
+ {
+  "production": "path's functions destructured",
+  "accept": "const {join} = require('path');\nmodule.exports = {dependencies: {x: {root: join(__dirname, 'x')}}};",
+  "reject": "const {join} = require('fs');\nmodule.exports = {};",
+  "kind": "tree",
+  "why": "line 1: a destructuring the reader does not read"
+ },
+ {
+  "production": "an import of path",
+  "accept": "import path from 'node:path';\nexport default {dependencies: {x: {root: path.join(__dirname, 'x')}}};",
+  "reject": "import fs from 'fs';\nexport default {};",
+  "kind": "tree",
+  "why": "line 1: an import of fs, which the reader does not read"
+ },
+ {
+  "production": "an import of path as a namespace",
+  "accept": "import * as path from 'path';\nexport default {};",
+  "reject": "import type {C} from 'path';\nexport default {};",
+  "kind": "tree",
+  "why": "line 1: an import the reader does not read"
+ },
+ {
+  "production": "an import of path's functions",
+  "accept": "import {join, dirname} from 'path';\nexport default {};",
+  "reject": "import {readFileSync} from 'path';\nexport default {};",
+  "kind": "tree",
+  "why": "line 1: path.readFileSync, which the reader does not read"
+ },
+ {
+  "production": "module.exports set",
+  "accept": "module.exports = {};",
+  "reject": "module.exports.project = {};",
+  "kind": "tree",
+  "why": "line 1: module.exports used other than set once to the config"
+ },
+ {
+  "production": "export default",
+  "accept": "export default {};",
+  "reject": "export const c = {};",
+  "kind": "tree",
+  "why": "line 1: a named export or a re-export"
+ },
+ {
+  "production": "as const",
+  "accept": "export default {} as const;",
+  "reject": "export default {}\nas const;",
+  "kind": "tree",
+  "why": "line 2: `as` after the export; the export comes last"
+ },
+ {
+  "production": "satisfies",
+  "accept": "export default {} satisfies Config;",
+  "reject": "export default {} satisfies Config<X>;",
+  "kind": "tree",
+  "why": "line 1: `<` where a statement should end"
+ },
+ {
+  "production": "one export, last",
+  "accept": "const a = {};\nmodule.exports = a;",
+  "reject": "module.exports = {};\nconst a = 1;",
+  "kind": "tree",
+  "why": "line 2: `const` after the export; the export comes last"
+ },
+ {
+  "production": "an export",
+  "accept": "module.exports = {};",
+  "reject": "const a = 1;",
+  "kind": "tree",
+  "why": "line 1: no export"
+ },
+ {
+  "production": "the exported object",
+  "accept": "const c = {};\nmodule.exports = c;",
+  "reject": "module.exports = 'x';",
+  "kind": "tree",
+  "why": "line 1: the export is no object literal"
+ },
+ {
+  "production": "a string",
+  "accept": "module.exports = {project: {ios: {sourceDir: 'n'}}};",
+  "reject": "module.exports = {project: {ios: {sourceDir: 'n' + 'x'}}};",
+  "kind": "tree",
+  "why": "line 1: `+` where `}` should come"
+ },
+ {
+  "production": "a template of no substitution",
+  "accept": "module.exports = {project: {ios: {sourceDir: `n`}}};",
+  "reject": "module.exports = {project: {ios: {sourceDir: `${x}`}}};",
+  "kind": "tree",
+  "why": "line 1: `x`, a name no const binds"
+ },
+ {
+  "production": "a template of strings",
+  "accept": "module.exports = {project: {ios: {sourceDir: `${'a'}b`}}};",
+  "reject": "module.exports = {a: `${process.env.A}`};",
+  "kind": "tree",
+  "why": "line 1: a template whose substitution is no string the reader knows"
+ },
+ {
+  "production": "numbers, booleans, null, undefined",
+  "accept": "module.exports = {a: 1, b: 2.5, c: true, d: false, e: null, f: undefined};",
+  "reject": "module.exports = {a: 1e3};",
+  "kind": "tree",
+  "why": "line 1: a number the reader does not read"
+ },
+ {
+  "production": "keys",
+  "accept": "module.exports = {a: 1, 'b-c': 2, \"d\": 3};",
+  "reject": "module.exports = {1: 2};",
+  "kind": "tree",
+  "why": "line 1: a number, which the reader does not read as a key"
+ },
+ {
+  "production": "a key once",
+  "accept": "module.exports = {a: 1, b: 1};",
+  "reject": "module.exports = {a: 1, a: 2};",
+  "kind": "tree",
+  "why": "line 1: the key `a` twice"
+ },
+ {
+  "production": "a shorthand of a const",
+  "accept": "const a = 1;\nmodule.exports = {a};",
+  "reject": "module.exports = {a};",
+  "kind": "tree",
+  "why": "line 1: `a`, a name no const binds"
+ },
+ {
+  "production": "no method or accessor",
+  "accept": "module.exports = {a: 1};",
+  "reject": "module.exports = {a() { return 1; }};",
+  "kind": "tree",
+  "why": "line 1: `a` with no value, as a method or an accessor"
+ },
+ {
+  "production": "a spread inside the exported dependencies",
+  "accept": "module.exports = {dependencies: {...(process.env.A ? {x: {}} : {})}};",
+  "reject": "const b = {};\nmodule.exports = {...b};",
+  "kind": "tree",
+  "why": "line 2: a spread or a computed key outside the exported dependencies"
+ },
+ {
+  "production": "a computed key inside the exported dependencies",
+  "accept": "const n = 'x';\nmodule.exports = {dependencies: {[n]: {}}};",
+  "reject": "const n = 'x';\nmodule.exports = {[n]: {}};",
+  "kind": "tree",
+  "why": "line 2: a spread or a computed key outside the exported dependencies"
+ },
+ {
+  "production": "a spread in an array inside the exported dependencies",
+  "accept": "const p = [];\nmodule.exports = {dependencies: {x: {platforms: {ios: {scriptPhases: [...p]}}}}};",
+  "reject": "const p = [];\nmodule.exports = {assets: [...p]};",
+  "kind": "tree",
+  "why": "line 2: a spread or a computed key outside the exported dependencies"
+ },
+ {
+  "production": "an array",
+  "accept": "module.exports = {assets: ['a', 'b',]};",
+  "reject": "module.exports = {assets: ['a',, 'b']};",
+  "kind": "tree",
+  "why": "line 1: `,`, which the reader does not read here"
+ },
+ {
+  "production": "a const's value",
+  "accept": "const a = 'x';\nmodule.exports = {project: {ios: {sourceDir: a}}};",
+  "reject": "module.exports = {project: {ios: {sourceDir: a}}};",
+  "kind": "tree",
+  "why": "line 1: `a`, a name no const binds"
+ },
+ {
+  "production": "__dirname",
+  "accept": "module.exports = {dependencies: {x: {root: __dirname}}};",
+  "reject": "module.exports = {dependencies: {x: {root: __filename}}};",
+  "kind": "tree",
+  "why": "line 1: `__filename`, which the reader does not read"
+ },
+ {
+  "production": "parentheses",
+  "accept": "module.exports = {a: ('x')};",
+  "reject": "module.exports = {a: ('x', 'y')};",
+  "kind": "tree",
+  "why": "line 1: `,` where `)` should come"
+ },
+ {
+  "production": "a negation",
+  "accept": "module.exports = {a: !!process.env.A};",
+  "reject": "module.exports = {a: -1};",
+  "kind": "tree",
+  "why": "line 1: `-`, which the reader does not read here"
+ },
+ {
+  "production": "an equality",
+  "accept": "module.exports = {a: process.env.A === '1'};",
+  "reject": "module.exports = {a: process.env.A > '1'};",
+  "kind": "tree",
+  "why": "line 1: `>` where `}` should come"
+ },
+ {
+  "production": "a logical operator",
+  "accept": "module.exports = {a: process.env.A || process.env.B && 'x'};",
+  "reject": "module.exports = {a: process.env.A ?? 'x' || 'y'};",
+  "kind": "tree",
+  "why": "line 1: `??` beside `||` or `&&` with no parentheses"
+ },
+ {
+  "production": "a conditional",
+  "accept": "module.exports = {a: process.env.A ? 'x' : 'y'};",
+  "reject": "module.exports = {a: process.env.A ? 'x'};",
+  "kind": "tree",
+  "why": "line 1: `}` where `:` should come"
+ },
+ {
+  "production": "path.join",
+  "accept": "const path = require('path');\nmodule.exports = {dependencies: {x: {root: path.join(__dirname, 'x')}}};",
+  "reject": "const path = require('path');\nmodule.exports = {dependencies: {x: {root: path.posix.join(__dirname, 'x')}}};",
+  "kind": "tree",
+  "why": "line 2: path.posix, which the reader does not read"
+ },
+ {
+  "production": "path.resolve",
+  "accept": "const path = require('path');\nmodule.exports = {dependencies: {x: {root: path.resolve(__dirname, 'x')}}};",
+  "reject": "const path = require('path');\nmodule.exports = {dependencies: {x: {root: path.resolve()}}};",
+  "kind": "tree",
+  "why": "line 2: path.resolve with 0 arguments"
+ },
+ {
+  "production": "path.dirname",
+  "accept": "const path = require('path');\nmodule.exports = {dependencies: {x: {root: path.dirname(__dirname)}}};",
+  "reject": "const path = require('path');\nmodule.exports = {dependencies: {x: {root: path.dirname(__dirname, 'x')}}};",
+  "kind": "tree",
+  "why": "line 2: path.dirname with 2 arguments"
+ },
+ {
+  "production": "path.basename and path.relative",
+  "accept": "const path = require('path');\nmodule.exports = {a: path.basename(__dirname), b: path.relative(__dirname, __dirname)};",
+  "reject": "const path = require('path');\nmodule.exports = {a: path.relative(__dirname)};",
+  "kind": "tree",
+  "why": "line 2: path.relative with 1 arguments"
+ },
+ {
+  "production": "path.sep",
+  "accept": "const path = require('path');\nmodule.exports = {a: path.sep};",
+  "reject": "const path = require('path');\nmodule.exports = {a: path.delimiter};",
+  "kind": "tree",
+  "why": "line 2: path.delimiter, which the reader does not read"
+ },
+ {
+  "production": "a path's function called",
+  "accept": "const path = require('path');\nmodule.exports = {a: path.join(__dirname)};",
+  "reject": "const path = require('path');\nconst j = path.join;\nmodule.exports = {};",
+  "kind": "tree",
+  "why": "line 2: `;` where `(` should come"
+ },
+ {
+  "production": "require('path')",
+  "accept": "module.exports = {dependencies: {x: {root: require('path').join(__dirname, 'x')}}};",
+  "reject": "module.exports = {a: require('fs')};",
+  "kind": "tree",
+  "why": "line 1: require('fs'), a module the reader does not read"
+ },
+ {
+  "production": "require.resolve of a package's package.json",
+  "accept": "module.exports = {dependencies: {x: {root: require.resolve('@s/x/package.json')}}};",
+  "reject": "module.exports = {dependencies: {x: {root: require.resolve('x/index.js')}}};",
+  "kind": "tree",
+  "why": "line 1: require.resolve('x/index.js'), which may find a file of the checkout"
+ },
+ {
+  "production": "require.resolve's paths",
+  "accept": "module.exports = {dependencies: {x: {root: require.resolve('x/package.json', {paths: [__dirname]})}}};",
+  "reject": "module.exports = {dependencies: {x: {root: require.resolve('x/package.json', {paths: [__dirname], conditions: []})}}};",
+  "kind": "tree",
+  "why": "line 1: `conditions` where `}` should come"
+ },
+ {
+  "production": "process.env.NAME",
+  "accept": "module.exports = {a: process.env.A};",
+  "reject": "module.exports = {a: process.env[k]};",
+  "kind": "off",
+  "why": "line 1: reads process.env by a name the reader cannot read"
+ },
+ {
+  "production": "process.env['NAME']",
+  "accept": "module.exports = {a: process.env['A']};",
+  "reject": "module.exports = {a: process.env['constructor']};",
+  "kind": "off",
+  "why": "line 1: reads the member constructor by a string"
+ },
+ {
+  "production": "process?.env?.NAME",
+  "accept": "module.exports = {a: process?.env?.A, b: process.env?.['B']};",
+  "reject": "module.exports = {a: process?.env};",
+  "kind": "off",
+  "why": "line 1: reads process.env by a name the reader cannot read"
+ },
+ {
+  "production": "process: env alone, what else it gives in no key",
+  "accept": "module.exports = {a: process.env.A};",
+  "reject": "module.exports = {a: process.platform === 'darwin' ? null : {}};",
+  "kind": "off",
+  "why": "line 1: uses process.platform"
+ },
+ {
+  "production": "a helper called with a package's name",
+  "accept": "const path = require('path');\nconst rootOf = (name) => path.dirname(require.resolve(`${name}/package.json`));\nmodule.exports = {dependencies: {x: {root: rootOf('x')}}};",
+  "reject": "const path = require('path');\nconst rootOf = (name) => path.dirname(require.resolve(`${name}/package.json`));\nmodule.exports = {dependencies: {x: {root: rootOf('./x')}}};",
+  "kind": "tree",
+  "why": "line 3: rootOf('./x'), which may find a file of the checkout"
+ },
+ {
+  "production": "a helper's block body",
+  "accept": "const path = require('path');\nconst rootOf = (name) => {\n  return path.dirname(require.resolve(`${name}/package.json`));\n};\nmodule.exports = {dependencies: {x: {root: rootOf('x')}}};",
+  "reject": "const path = require('path');\nconst rootOf = (name) => {\n  return\n  path.dirname(require.resolve(`${name}/package.json`));\n};\nmodule.exports = {};",
+  "kind": "tree",
+  "why": "line 3: a helper's body other than `return <Expr>`"
+ },
+ {
+  "production": "entries set in a const used once as the exported dependencies",
+  "accept": "const path = require('path');\nconst d = {};\nif (process.env.A === '1') {\n  d['x'] = {root: path.resolve(__dirname, 'libs/x')};\n}\nmodule.exports = {dependencies: d};",
+  "reject": "const d = {};\nif (process.env.A) { d['x'] = {}; }\nconst e = {d};\nmodule.exports = {dependencies: d};",
+  "kind": "tree",
+  "why": "line 2: an entry set in `d`, which the reader cannot tie to the exported dependencies alone"
+ },
+ {
+  "production": "entries set in the exported const's dependencies",
+  "accept": "const c = {dependencies: {}};\nif (!process.env.A) {\n  c.dependencies['x'] = {platforms: {ios: null}};\n  c.dependencies.y = {};\n}\nmodule.exports = c;",
+  "reject": "const d0 = {};\nconst c = {dependencies: d0};\nc.dependencies['x'] = {};\nmodule.exports = c;",
+  "kind": "tree",
+  "why": "line 3: an entry set in `c`, which the reader cannot tie to the exported dependencies alone"
+ },
+ {
+  "production": "an if with an else, of blocks",
+  "accept": "const d = {};\nif (process.env.A) { d['x'] = {}; } else { d['y'] = {}; }\nmodule.exports = {dependencies: d};",
+  "reject": "const d = {};\nif (process.env.A) d['x'] = {};\nmodule.exports = {dependencies: d};",
+  "kind": "tree",
+  "why": "line 2: `d` after an `if`, which the reader reads only with a block"
+ },
+ {
+  "production": "an entry's key",
+  "accept": "const d = {};\nd['x'] = {};\nmodule.exports = {dependencies: d};",
+  "reject": "const d = {};\nd['__proto__'] = {};\nmodule.exports = {dependencies: d};",
+  "kind": "off",
+  "why": "line 2: reads the member __proto__ by a string"
+ },
+ {
+  "production": "no platforms",
+  "accept": "module.exports = {assets: []};",
+  "reject": "module.exports = {platforms: {}};",
+  "kind": "tree",
+  "why": "line 1: platforms, which can replace how the CLI finds the iOS project"
+ },
+ {
+  "production": "project's platforms",
+  "accept": "module.exports = {project: {ios: {}, android: {}, windows: {}}};",
+  "reject": "module.exports = {project: {visionos: {}}};",
+  "kind": "tree",
+  "why": "line 1: project.visionos, a platform the reader does not read"
+ },
+ {
+  "production": "project.ios an object",
+  "accept": "const i = {};\nmodule.exports = {project: {ios: i}};",
+  "reject": "const i = 1;\nmodule.exports = {project: {ios: i}};",
+  "kind": "tree",
+  "why": "line 2: project.ios is no object literal"
+ },
+ {
+  "production": "project.ios.sourceDir a string",
+  "accept": "module.exports = {project: {ios: {sourceDir: 'x'}}};",
+  "reject": "module.exports = {project: {ios: {sourceDir: ''}}};",
+  "kind": "tree",
+  "why": "line 1: project.ios.sourceDir is no string literal"
+ },
+ {
+  "production": "a statement ends at a name on a new line",
+  "accept": "const a = 'x'\nmodule.exports = {a}",
+  "reject": "const a = 'x'\n['y'].forEach(f)\nmodule.exports = {}",
+  "kind": "tree",
+  "why": "line 2: `[` after a value"
+ },
+ {
+  "production": "a call across a line break is a call",
+  "accept": "const a = 'x';\nmodule.exports = {a};",
+  "reject": "const a = 'x'\n(f)\nmodule.exports = {}",
+  "kind": "tree",
+  "why": "line 2: `(` after a value"
+ },
+ {
+  "production": "a template after a value is a tagged template",
+  "accept": "const a = 'x';\nmodule.exports = {};",
+  "reject": "const a = f\n`x`\nmodule.exports = {}",
+  "kind": "tree",
+  "why": "line 1: `f`, a name no const binds"
+ },
+ {
+  "production": "a line comment ends at any line terminator",
+  "accept": "// x\u2028module.exports = {};",
+  "reject": "// x module.exports = {};",
+  "kind": "tree",
+  "why": "line 1: no export"
+ },
+ {
+  "production": "a block comment",
+  "accept": "/* a\n b */ module.exports = {};",
+  "reject": "/* a module.exports = {};",
+  "kind": "tree",
+  "why": "line 1: a comment left open"
+ },
+ {
+  "production": "no regular expression or division",
+  "accept": "module.exports = {a: 'x/y'};",
+  "reject": "module.exports = {a: /x/};",
+  "kind": "tree",
+  "why": "line 1: a `/` outside a comment (a regular expression or a division)"
+ },
+ {
+  "production": "no HTML-like comment",
+  "accept": "module.exports = {a: '<!--'};",
+  "reject": "module.exports = {}; <!-- x",
+  "kind": "tree",
+  "why": "line 1: an HTML-like comment (`<!--` or `-->`)"
+ },
+ {
+  "production": "no hashbang",
+  "accept": "// node\nmodule.exports = {};",
+  "reject": "#!/usr/bin/env node\nmodule.exports = {};",
+  "kind": "tree",
+  "why": "line 1: a `#` (a hashbang or a private name)"
+ },
+ {
+  "production": "no escape in a name",
+  "accept": "module.exports = {ios: 1};",
+  "reject": "module.exports = {i\\u006fs: 1};",
+  "kind": "tree",
+  "why": "line 1: a backslash outside a string (an escape in a name)"
+ },
+ {
+  "production": "no character past ASCII outside a string",
+  "accept": "module.exports = {a: '\u00e9'};",
+  "reject": "module.exports = {\u00e9: 1};",
+  "kind": "tree",
+  "why": "line 1: a character the reader does not read (U+00E9)"
+ },
+ {
+  "production": "the escapes the reader reads",
+  "accept": "module.exports = {a: 'x\\'y\\n\\\\z', b: `\\`\\${`};",
+  "reject": "module.exports = {a: '\\x41'};",
+  "kind": "tree",
+  "why": "line 1: an escape the reader does not read (`\\x`)"
+ },
+ {
+  "production": "a line continuation in a string",
+  "accept": "module.exports = {a: 'x\\\ny'};",
+  "reject": "module.exports = {a: 'x\ny'};",
+  "kind": "tree",
+  "why": "line 1: a string left open"
+ },
+ {
+  "production": "a CR LF in a template",
+  "accept": "module.exports = {project: {ios: {sourceDir: `a\r\nb`}}};",
+  "reject": "module.exports = {a: `x",
+  "kind": "tree",
+  "why": "line 1: a template left open"
+ },
+ {
+  "production": "no numeric separator",
+  "accept": "module.exports = {a: 1000};",
+  "reject": "module.exports = {a: 1_000};",
+  "kind": "tree",
+  "why": "line 1: a number the reader does not read"
+ },
+ {
+  "production": "no fraction without a digit first",
+  "accept": "module.exports = {a: 0.5};",
+  "reject": "module.exports = {a: .5};",
+  "kind": "tree",
+  "why": "line 1: a number the reader does not read"
+ },
+ {
+  "production": "nesting to 64",
+  "accept": "module.exports = {a: [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]};",
+  "reject": "module.exports = {a: [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]};",
+  "kind": "tree",
+  "why": "line 1: nesting deeper than 64"
+ },
+ {
+  "production": "a path function of strings and paths",
+  "accept": "const path = require('path');\nmodule.exports = {dependencies: {x: {root: path.join(__dirname, 'x')}}};",
+  "reject": "const path = require('path');\nmodule.exports = {dependencies: {x: {root: path.join(__dirname, 1)}}};",
+  "kind": "tree",
+  "why": "line 2: path.join of a value that is no string (argument 2), which throws"
+ },
+ {
+  "production": "an array spread of what iterates",
+  "accept": "const p = ['a'];\nmodule.exports = {dependencies: {x: {platforms: {ios: {scriptPhases: [...p, ...'b']}}}}};",
+  "reject": "module.exports = {dependencies: {x: {platforms: {ios: {scriptPhases: [...null]}}}}};",
+  "kind": "tree",
+  "why": "line 1: a spread of what is no array or string, which throws"
+ }
+]
