@@ -103,6 +103,12 @@ This part runs on macOS and Linux.
 - **One machine:** it doesn't share results between machines.
 - **Something looks wrong?** Ask your coding agent to use the repo's [debug-cache](.claude/skills/debug-cache/SKILL.md) skill, or look the message up in its [list of reasons](.claude/skills/debug-cache/REASONS.md). See also [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Keeping up with Xcode
+
+Apple changes how builds work from one Xcode release to the next, and much of it isn't documented. A cache that ignores this gets slower, or stops finding its results.
+
+We build on Xcode every day, so we follow these changes closely: we test new releases, look into what changed and update the cache. Did a new Xcode version break something or slow it down for you? [Open an issue](https://github.com/DraftVM/draftvm-cache/issues) with your Xcode version and the output of `cas-stats`.
+
 ## License
 
 [Apache-2.0](LICENSE). Made by [DraftVM](https://draftvm.com).
