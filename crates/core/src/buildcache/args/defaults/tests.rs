@@ -6,6 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 mod plists;
+mod resolve;
 
 /// The bound the tests give reads that should answer: generous, so a loaded host never fails them (rule 16).
 const ANSWERS: Duration = Duration::from_secs(30);
@@ -330,4 +331,16 @@ fn a_failed_read_stops_the_reads_still_running() {
     // SAFETY: kill(2) with signal 0 only asks whether the pid this test's fake recorded still exists.
     let alive = unsafe { libc::kill(pid, 0) };
     assert_ne!(alive, 0, "the sleeping read outlived the failed one");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn cf_path_matches_subprocess_read_all_on_this_mac() {
+    let me = this_uid();
+    let user = user_name(me).unwrap();
+    let all = routes(&user);
+    let cf = lane_default(Path::new(DEFAULTS_BIN), me, ANSWERS).unwrap();
+    let sub = read_all(Path::new(DEFAULTS_BIN), Path::new(PLUTIL), &all, ANSWERS).unwrap();
+    let sub = first_hit(&all, sub);
+    assert_eq!(cf, sub);
 }

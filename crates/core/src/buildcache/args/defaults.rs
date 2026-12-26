@@ -16,7 +16,7 @@ const XCODE_DOMAIN: &str = "com.apple.dt.Xcode";
 const MANAGED: &str = "/Library/Managed Preferences";
 
 /// A place `defaults` reads: its host flag (empty for none) and its domain, a path for a place only root writes.
-type Route = (&'static str, String);
+pub(crate) type Route = (&'static str, String);
 
 /// Where xcodebuild reads the default from for `user`, besides its arguments, most specific first: its own domain,
 /// Xcode's and the global one, each plain and for the current host, all six replacing an agent's `-xcconfig` and
@@ -45,9 +45,9 @@ fn routes(user: &str) -> Vec<Route> {
 /// a planted `defaults` would hide a set default.
 pub(crate) const DEFAULTS_BIN: &str = "/usr/bin/defaults";
 
-/// The `OverridingXCConfigPath` of the lane's user, `lane`, in the first of its routes that holds one, through
-/// `defaults` (cfprefsd, as xcodebuild reads it): `DEFAULTS_BIN`, or a test's fake, the caller's to name as `simctl`
-/// and `plutil` are.
+/// The `OverridingXCConfigPath` of the lane's user, `lane`, in the first of its routes that holds one: in-process
+/// through CoreFoundation on macOS when `defaults == DEFAULTS_BIN` (bounded by `READ_WAIT`), or through a test's fake
+/// `defaults` subprocess.
 pub(crate) fn overriding_default(
     defaults: &Path,
     lane: u32,
@@ -84,14 +84,26 @@ fn lane_default(
         format!("uid {lane} has no user name, so its Managed Preferences cannot be read: the build is refused")
     })?;
     let routes = routes(&user);
+    if let Some(res) = crate::cf::read_lane_defaults(program, &routes, wait) {
+        return res;
+    }
     let found = read_all(program, Path::new(PLUTIL), &routes, wait)?;
-    Ok(routes.iter().zip(found).find_map(|(route, path)| {
+    Ok(first_hit(&routes, found))
+}
+
+fn first_hit(routes: &[Route], found: Vec<Option<String>>) -> Option<StoredDefault> {
+    routes.iter().zip(found).find_map(|(route, path)| {
         path.map(|path| StoredDefault {
             path,
             delete: delete(route),
         })
-    }))
+    })
 }
+
+#[cfg(any(target_os = "macos", test))]
+mod resolve;
+#[cfg(any(target_os = "macos", test))]
+pub(crate) use resolve::resolve_routes;
 
 /// The command that deletes the default from a route, as root for a place only root writes.
 fn delete(route: &Route) -> String {
@@ -132,7 +144,7 @@ fn shown(words: &[&str]) -> String {
 /// for a missing one. A host without the program has no defaults system for xcodebuild to read (CI's Linux, against
 /// the fake xcodebuild): no default anywhere. Any other failure, a plist that does not open and parse and no answer
 /// in time included, is an error naming its read; the reads still running are stopped.
-fn read_all(
+pub(crate) fn read_all(
     program: &Path,
     lint: &Path,
     routes: &[Route],
