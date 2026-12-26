@@ -13,6 +13,11 @@ use std::str::FromStr;
 /// macOS's own reader of every property-list format (binary, XML), as the device's installer reads them.
 pub(crate) const PLUTIL: &str = "/usr/bin/plutil";
 
+/// `plutil`'s words for an absent key, as against one of another type ("expected to be string but is array"), shared
+/// with `cf.rs` (`extract_key`) so absent vs non-string classification has one home.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) const ABSENT: &str = "No value at that key path";
+
 /// `DTPlatformName` of a Simulator product.
 pub(crate) const SIMULATOR: &str = "iphonesimulator";
 
@@ -119,21 +124,79 @@ pub(crate) fn check(product: &Product, xcode_build: &str, runtime: Version) -> R
     Ok(())
 }
 
-/// The facts of the `.app` at `app`, read through `plutil` (`PLUTIL`; a parameter so the tests run a fake where
-/// there is none, CI's Linux). An error is a product that cannot be judged (no `Info.plist`, a key missing or not a
-/// string, no executable): the caller does not record or install it.
-pub(crate) fn read(plutil: &Path, app: &Path) -> io::Result<Product> {
-    let info = app.join("Info.plist");
-    let value = |key: &str| match string_at(plutil, &info, key)? {
-        v if v.is_empty() => Err(bad(format!(
-            "{} has no string {key}: empty",
+/// Maps a CoreFoundation `Pref` lookup to `string_at`'s contract, using `ABSENT` only for missing keys.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn extract_key(
+    info: &Path,
+    key: &str,
+    pref: Option<crate::cf::Pref>,
+) -> io::Result<String> {
+    match pref {
+        Some(crate::cf::Pref::String(v)) => Ok(v),
+        Some(crate::cf::Pref::Missing) => Err(bad(format!(
+            "{} has no string {key}: {ABSENT}",
             info.display()
         ))),
-        v => Ok(v),
-    };
-    let executable = value("CFBundleExecutable")?;
+        Some(crate::cf::Pref::NonString) => Err(bad(format!(
+            "{} has no string {key}: value is not a string",
+            info.display()
+        ))),
+        None => Err(bad(format!(
+            "{} has no string {key}: unreadable string",
+            info.display()
+        ))),
+    }
+}
+
+/// The facts of the `.app` at `app`, read through `plutil` (`PLUTIL`; a parameter so tests run a fake on Linux). On
+/// macOS with the system `PLUTIL`, `Info.plist` is parsed once in-process through CoreFoundation. An error is a
+/// product that cannot be judged (no `Info.plist`, a key missing or not a string, no executable): the caller does not
+/// record or install it.
+pub(crate) fn read(plutil: &Path, app: &Path) -> io::Result<Product> {
+    const KEYS: [&str; 5] = [
+        "CFBundleExecutable",
+        "CFBundleIdentifier",
+        "DTPlatformName",
+        "DTXcodeBuild",
+        "MinimumOSVersion",
+    ];
+    let info = app.join("Info.plist");
+    if let Some(res) = crate::cf::read_plist_keys(plutil, &info, &KEYS) {
+        let raw = res?;
+        let non_empty = |idx: usize| non_empty_key(&info, KEYS[idx], raw[idx].clone());
+        let arm64 = executable_arm64(app, &non_empty(0)?)?;
+        return Ok(Product {
+            bundle_id: non_empty(1)?,
+            platform: non_empty(2)?,
+            xcode_build: non_empty(3)?,
+            min_os: non_empty(4)?.parse().map_err(bad)?,
+            arm64,
+        });
+    }
+    let need = |key: &str| non_empty_key(&info, key, string_at(plutil, &info, key)?);
+    let arm64 = executable_arm64(app, &need(KEYS[0])?)?;
+    Ok(Product {
+        bundle_id: need(KEYS[1])?,
+        platform: need(KEYS[2])?,
+        xcode_build: need(KEYS[3])?,
+        min_os: need(KEYS[4])?.parse().map_err(bad)?,
+        arm64,
+    })
+}
+
+fn non_empty_key(info: &Path, key: &str, value: String) -> io::Result<String> {
+    if value.is_empty() {
+        return Err(bad(format!(
+            "{} has no string {key}: empty",
+            info.display()
+        )));
+    }
+    Ok(value)
+}
+
+fn executable_arm64(app: &Path, executable: &str) -> io::Result<bool> {
     // The name is the product's own word: one file inside the `.app`, never a path out of it.
-    let mut parts = Path::new(&executable).components();
+    let mut parts = Path::new(executable).components();
     if !matches!(
         (parts.next(), parts.next()),
         (Some(Component::Normal(_)), None)
@@ -143,30 +206,30 @@ pub(crate) fn read(plutil: &Path, app: &Path) -> io::Result<Product> {
         )));
     }
     let mut head = Vec::new();
-    File::open(app.join(&executable))?
+    File::open(app.join(executable))?
         .take(HEAD)
         .read_to_end(&mut head)?;
-    Ok(Product {
-        bundle_id: value("CFBundleIdentifier")?,
-        platform: value("DTPlatformName")?,
-        xcode_build: value("DTXcodeBuild")?,
-        min_os: value("MinimumOSVersion")?.parse().map_err(bad)?,
-        arm64: arm64_slice(&head),
-    })
+    Ok(arm64_slice(&head))
 }
 
-/// The string at the top-level `key` of the property list `info`: `plutil -extract <key> raw -expect string`, its
-/// output captured whole. A key that is absent or of another type exits 1; `-convert json` would be one process for
-/// every key, and fails on a list holding a date or data. The one reader of a plist's string, the `build` verb's
-/// Xcode build too (its bundle's `version.plist`).
+/// The string at top-level `key` of property list `info`: on macOS with `PLUTIL`, read in-process via CoreFoundation;
+/// otherwise `plutil -extract <key> raw -expect string`. A key that is absent or of another type returns
+/// `InvalidData` (absent carrying `ABSENT`), while host I/O errors keep their OS `ErrorKind`.
 pub(crate) fn string_at(plutil: &Path, info: &Path, key: &str) -> io::Result<String> {
+    if let Some(res) = crate::cf::read_plist_key(plutil, info, key) {
+        return res;
+    }
+    spawned_string_at(plutil, info, key)
+}
+
+fn spawned_string_at(plutil: &Path, info: &Path, key: &str) -> io::Result<String> {
     let mut cmd = Command::new(plutil);
     cmd.args(["-extract", key, "raw", "-expect", "string", "-o", "-"])
         .arg(info);
     let out = crate::one_spawn::output(&mut cmd)?;
     let value = String::from_utf8_lossy(&out.stdout);
     let value = value.strip_suffix('\n').unwrap_or(&value);
-    // An empty string exits 0 with only the newline: a value, which each caller that needs one refuses
+    // An empty string exits 0 with only the newline: a value, which each caller that needs one refuses.
     if out.status.success() {
         return Ok(value.to_string());
     }

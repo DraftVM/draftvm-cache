@@ -3,7 +3,7 @@
 //! derives the cache's status from the service's counts. No trait: one implementation, the files on this Mac.
 
 mod app_key;
-mod args;
+pub(crate) mod args;
 mod env;
 mod module_cache;
 

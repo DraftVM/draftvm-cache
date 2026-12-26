@@ -8,7 +8,7 @@
 //! refuses the build, as does `-action`, an action the build would read as a value.
 
 mod agent_xcconfig;
-mod defaults;
+pub(crate) mod defaults;
 mod options;
 mod xcconfig;
 

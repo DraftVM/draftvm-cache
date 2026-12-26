@@ -6,6 +6,7 @@
 pub mod apppack;
 pub mod build;
 mod buildcache;
+mod cf;
 pub mod cli;
 pub mod client;
 pub(crate) mod fs_at;

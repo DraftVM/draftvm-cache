@@ -114,9 +114,10 @@ fn xcode_build(version: &str) -> Result<String, String> {
 }
 
 /// The Xcode build of `developer_dir`: its bundle's `ProductBuildVersion`, which `xcodebuild -version` prints as its
-/// `Build version`, read by `plutil` in a few ms where the tool's start is 73 ms of every build. `version` runs the
-/// tool, and only for a folder that is no Xcode bundle's (`<x>.app` or its `Contents/Developer`), whose plist does
-/// not read, or whose value does not pass `check_xcode_build`.
+/// `Build version`, read from `version.plist` via `checks::string_at` (in-process CoreFoundation on macOS, `plutil`
+/// elsewhere) where `xcodebuild -version` takes 73 ms of every build. `version` runs the tool, and only for a folder
+/// that is no Xcode bundle's (`<x>.app` or its `Contents/Developer`), whose plist does not read, or whose value does
+/// not pass `check_xcode_build`.
 fn xcode_build_of(
     developer_dir: &Path,
     plutil: &Path,

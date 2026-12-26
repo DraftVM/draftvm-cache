@@ -347,3 +347,20 @@ fn the_real_plutil_reads_xml_and_binary_lists_as_the_fake_does() {
     let e = string_at(Path::new(PLUTIL), &app.join("Info.plist"), "UIDeviceFamily").unwrap_err();
     assert!(e.to_string().contains("no string UIDeviceFamily"), "{e}");
 }
+
+#[test]
+fn extract_key_preserves_absent_vs_non_string_classification() {
+    let info = Path::new("Info.plist");
+    assert_eq!(
+        extract_key(info, "K", Some(crate::cf::Pref::String("v".into()))).unwrap(),
+        "v"
+    );
+    let missing = extract_key(info, "K", Some(crate::cf::Pref::Missing)).unwrap_err();
+    assert_eq!(missing.kind(), io::ErrorKind::InvalidData);
+    assert!(missing.to_string().contains(ABSENT), "{missing}");
+    for other in [Some(crate::cf::Pref::NonString), None] {
+        let e = extract_key(info, "K", other).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData);
+        assert!(!e.to_string().contains(ABSENT), "{e}");
+    }
+}
