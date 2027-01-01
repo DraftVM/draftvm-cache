@@ -16,7 +16,7 @@ fn lane(root: &Path) -> BuildCache {
         developer_dir: "/Dev".into(),
         socket: root.join("none.sock"),
         xcode_build: "27B52".into(),
-        envfile: Some(root.join("envfile")),
+        envfile: Some(root.join("envfile").into()),
         checkout: None,
     }
 }

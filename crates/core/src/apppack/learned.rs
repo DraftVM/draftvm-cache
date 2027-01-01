@@ -12,6 +12,7 @@
 mod asked;
 mod caps;
 mod clone;
+mod codegen;
 mod content;
 mod during;
 mod file_info;
@@ -150,13 +151,12 @@ pub(super) struct Before<'a> {
     pub rewritten: &'a Rewritten,
 }
 
-/// The learned inputs of the build whose kept tree is `roots.derived_data` and which began at `started`: its
-/// `build.db` nodes through the filter, each hashed or, when installed, read for its size and times and hashed
-/// (the checkout's kept hashes, `seen`, spare a file whose stamp they hold), and then asked whether it changed since
-/// the start (`learned/since.rs`). `named` holds the workspace paths the key names. An installed file whose own times
-/// moved is kept by its hash when it holds the bytes it held before the build (`rewritten.rs`). The result is an
-/// `Err` for a reason not to record the pack, and, once every file was asked, the installed files whose own times
-/// moved, for the kept tree's next list.
+/// The learned inputs of the build whose kept tree is `roots.derived_data` and which began at `started`: its `build.db`
+/// nodes through the filter, each hashed (an installed one's stamp read first; `seen` spares a file whose stamp it
+/// holds), and then asked whether it changed since the start (`learned/since.rs`). `named` holds the workspace paths
+/// the key names. An installed file whose own times moved is kept by its hash when it holds the bytes it held before
+/// the build (`rewritten.rs`). The result is an `Err` for a reason not to record the pack, and, once every file was
+/// asked, the installed files whose own times moved, for the kept tree's next list.
 pub(super) fn learn(
     roots: &Roots,
     named: &BTreeSet<&str>,
@@ -180,7 +180,7 @@ fn learn_within(
     // Asked after every read, never before one: an edit between an ask and a read, of the file or of a folder
     // above it that was asked for an earlier file, would else be hashed as the build's input under times from
     // before it.
-    let mut since = Since::with(roots.workspace, started, before.folders);
+    let mut since = Since::with(roots.workspace, started, before.folders).after_codegen();
     let asked = ask(&mut since, &read, before.rewritten, roots.workspace);
     let result = match asked.refused {
         Some(why) => Err(why),
@@ -189,9 +189,9 @@ fn learn_within(
     (result, Some(asked.moved))
 }
 
-/// The learned inputs `build.db` names under the caps, each read once: what is kept, the hashed bytes, and each file
-/// read. An installed file is hashed after its stat and before `learn_within` asks whether it changed since the
-/// start, so bytes written after the stat are refused there, never kept under the stat's times.
+/// The learned inputs `build.db` names under the caps, each read once: what is kept, the hashed bytes, each file read.
+/// An installed file is hashed between its stat and the question whether it changed since the start (`learn_within`):
+/// bytes written after the stat are refused there, never kept under its times.
 fn read_within(
     roots: &Roots,
     named: &BTreeSet<&str>,

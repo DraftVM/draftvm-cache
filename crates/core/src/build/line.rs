@@ -42,6 +42,10 @@ pub(crate) struct BuildResult {
     /// failed on a diagnostic naming it or passed (`changed.rs`). In the `--json` line, never in the result line.
     pub(crate) retried: Option<PathBuf>,
     pub(crate) restored: Option<changed::RestoreCounts>,
+    /// A file was at `/tmp/envfile` while it ran: what it chose is in no key, so the product is no pack.
+    pub(crate) envfile_read: bool,
+    /// Xcode chose its Swift packages' versions (`packages`): no key holds them, so the product is no pack.
+    pub(crate) unpinned: bool,
     /// When the restore question began, before its touch and xcodebuild: what the pack's record judges changes from.
     pub(crate) boundary: SystemTime,
 }
@@ -62,7 +66,7 @@ pub(crate) struct Times {
 /// `cache: <status>, <hits> of <hits+misses>, <s> s; <next>; [a clean costs about <X> s, not <Y> s;
 /// ]keep DerivedData`. `<next>` is the next build, incremental in the kept tree, except: a build refused before
 /// xcodebuild ran says so; one whose envfile check failed after xcodebuild ran, a file there or a path that could not
-/// be read (`envfile::during`), says that, in words true of both; a failed build whose counts were not read says
+/// be read (`envfile::Watch`), says that, in words true of both; a failed build whose counts were not read says
 /// that; and any other failed build the cache counted no task for, cached or not, whose tree may hold nothing to be
 /// incremental in, says it failed first. The clean clause comes only when both times are known.
 pub(crate) fn result_line(r: &BuildResult, t: &Times) -> String {

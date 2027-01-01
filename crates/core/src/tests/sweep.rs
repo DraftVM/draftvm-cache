@@ -79,3 +79,46 @@ fn a_sweep_deletes_at_most_its_budget_and_the_next_takes_the_rest() {
         "the next sweep left the rest"
     );
 }
+
+/// A test process that ends, after a pass or after a panicked test (a failed assertion is one: libtest ends the process
+/// by `exit` either way), takes its own `<temp>/dvt/<pid>` folder with it, a read-only folder in it too: 4,328 folders
+/// and 19.5 GB of one laptop's temp folder were the ones no process cleaned. The child writes where its folder
+/// is to `WHERE`; a process that is killed leaves its folder to the next sweep.
+#[test]
+fn a_test_process_removes_its_own_folder_when_it_ends() {
+    use std::os::unix::fs::PermissionsExt;
+    const CHILD: &str = "DVT_OWN_FOLDER_CHILD";
+    const WHERE: &str = "DVT_OWN_FOLDER_WHERE";
+    if let Some(how) = std::env::var_os(CHILD) {
+        let ro = temp("own-folder/closed/in");
+        fs::create_dir_all(&ro).unwrap();
+        fs::write(ro.join("file"), b"x").unwrap();
+        fs::set_permissions(&ro, fs::Permissions::from_mode(0o0)).unwrap();
+        let said = std::env::var_os(WHERE).unwrap();
+        fs::write(said, temp("").as_os_str().as_encoded_bytes()).unwrap();
+        assert!(how != "panic", "the child's test fails on purpose");
+        return;
+    }
+    for how in ["pass", "panic"] {
+        let said = scratch(&format!("own-folder-said-{how}")).join("where");
+        let mut child = crate::one_spawn::spawn(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "tests::sweep::a_test_process_removes_its_own_folder_when_it_ends",
+                ])
+                .env(CHILD, how)
+                .env(WHERE, &said)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null()),
+        )
+        .unwrap();
+        assert_eq!(child.wait().unwrap().success(), how == "pass");
+        let folder = PathBuf::from(fs::read_to_string(&said).unwrap());
+        assert!(
+            !folder.exists(),
+            "the process that ended by {how} left {}",
+            folder.display()
+        );
+    }
+}

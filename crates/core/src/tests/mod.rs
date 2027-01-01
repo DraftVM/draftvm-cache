@@ -37,22 +37,47 @@ pub fn naming(ids: &[[u8; 32]]) -> Vec<u8> {
 
 /// Where a test's folder goes: `<temp>/dvt/<pid>/<name>`, as short as the old `dvc-<pid>-<name>` (a socket path is at
 /// most 104 bytes on macOS). The first call in a process starts a sweep of the folders of test processes that are
-/// gone, so a run leaves at most its own behind for the next to clear; one folder per test and process left forever
-/// once filled the temp folder with 327,534 folders and 59.6 GB in a day. The sweep runs on its own
+/// gone (killed ones: a finished process deletes its own, `remove_own_folder`); one folder per test and process left
+/// forever once filled the temp folder with 327,534 folders and 59.6 GB in a day. The sweep runs on its own
 /// thread and deletes at most `SWEEP_BUDGET` entries, so no test waits for it.
 pub fn temp(name: &str) -> PathBuf {
     static SWEPT: std::sync::Once = std::sync::Once::new();
-    let top = std::env::temp_dir().join("dvt");
+    let top = dvt_root();
     SWEPT.call_once(|| {
         // A folder this pid has already is an earlier process's of the same pid, since pids come round again: set aside
         // before any test's path is handed out, or a test meets its files ("the link: File exists").
         set_aside(&top, std::process::id());
+        // Made before the first path: nextest gives each test a process of its own, where no earlier test made it.
+        std::fs::create_dir_all(own_folder()).expect("the test process's folder");
         raise_open_files();
+        // SAFETY: atexit(3) is given a plain `extern "C"` function that takes nothing.
+        unsafe { libc::atexit(remove_own_folder) };
         let top = top.clone();
         // Not joined: the process may end before the sweep does, and the next process's sweep goes on from there.
         std::thread::spawn(move || sweep_gone(&top, SWEEP_BUDGET));
     });
-    top.join(std::process::id().to_string()).join(name)
+    own_folder().join(name)
+}
+
+/// `<temp>/dvt`, the folder of every test process's folder: the one place the Rust writes the layout.
+fn dvt_root() -> PathBuf {
+    std::env::temp_dir().join("dvt")
+}
+
+/// This process's folder, `<temp>/dvt/<pid>`: where `temp` puts a test's, and what the exit handler deletes.
+fn own_folder() -> PathBuf {
+    dvt_root().join(std::process::id().to_string())
+}
+
+/// Runs as the process ends, after a pass and after a panicked test (a failed assertion is one) alike, since libtest
+/// ends the process by `exit` in each. Deletes this process's `<temp>/dvt/<pid>` whole, a read-only folder in it too
+/// (`remove_some`). A test thread still writing at `exit` can leave a file, for the next sweep.
+/// Without it every local `cargo test` left its folder: 4,328 of them and 19.5 GB in one laptop's temp folder.
+/// A process that is killed still leaves its folder, for the next sweep.
+extern "C" fn remove_own_folder() {
+    // The budget is for the sweep, which must not hold a test; the process's own folder goes whole, whatever its size.
+    let mut no_limit = usize::MAX;
+    remove_some(&own_folder(), &mut no_limit);
 }
 
 /// Raises this test process's soft open-file limit to 4096 within its hard one, once, before any test's folder: a

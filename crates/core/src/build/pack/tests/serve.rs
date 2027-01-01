@@ -174,9 +174,12 @@ fn a_pack_with_a_corrupt_blob_is_a_miss_that_says_so_and_the_build_replaces_it()
     };
     assert_eq!(Some(named.as_str()), blob.file_name().unwrap().to_str());
     let log = rig.log("a");
-    // Every line of ours but where the time went after xcodebuild (`keep.rs`).
-    let ours =
-        |l: &&str| l.starts_with("draftvm: ") && !l.starts_with("draftvm: after xcodebuild: ");
+    // Every line of ours but where the time went before and after xcodebuild (`times.rs`, `keep.rs`).
+    let timed = [
+        "draftvm: before xcodebuild: ",
+        "draftvm: after xcodebuild: ",
+    ];
+    let ours = |l: &&str| l.starts_with("draftvm: ") && !timed.iter().any(|t| l.starts_with(t));
     let dropped: Vec<&str> = log.lines().filter(ours).collect();
     assert_eq!(dropped.len(), 1, "{log}");
     assert!(dropped[0].contains(named.as_str()), "{log}");

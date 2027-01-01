@@ -43,6 +43,10 @@ fn a_checkout_s_hashes_are_kept_by_path_and_stamp_and_read_back_by_the_next_proc
         [Some("0".repeat(64))]
     );
     fs::write(ws.join("Pods/a.h"), "v1").expect("the same bytes again");
+    // Linux's clock for files moves in ticks: a write right after another can carry the same stamp.
+    let file = fs::File::options().write(true).open(ws.join("Pods/a.h"));
+    let before = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    (file.and_then(|file| file.set_modified(before))).expect("another time");
     let again = stamp_of(&ws.join("Pods/a.h"));
     assert_ne!(again, at);
     assert_eq!(

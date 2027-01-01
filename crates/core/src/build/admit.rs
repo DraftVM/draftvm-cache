@@ -4,8 +4,7 @@
 use super::{build_dir, envfile, BuildRequest, BuildResult};
 use crate::buildcache::Reason::EnvfileRefused;
 use crate::buildcache::{filter_agent_args, report, AgentArgs, BuildCache, Env, Reason};
-use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -21,11 +20,7 @@ pub(super) fn admit(
     let mut agent = filter_agent_args(&req.agent_args);
     agent.env_xcconfig = req.env_xcconfig.clone();
     agent.default_xcconfig = req.default_xcconfig.clone();
-    if let Some(Err(why)) = cache
-        .envfile
-        .as_deref()
-        .map(|p| envfile::check(p, cache.uid))
-    {
+    if let Some(Err(why)) = cache.envfile.as_ref().map(|p| envfile::check(p, cache.uid)) {
         return Err(((EnvfileRefused, why), agent.overridden));
     }
     match agent.check(&build_dir(req), &cache.developer_dir, cache.uid) {
@@ -42,7 +37,7 @@ pub(super) fn refuse(
     overridden: Vec<String>,
     echo: bool,
 ) -> io::Result<BuildResult> {
-    fs::write(log, format!("draftvm: {why}\n"))?;
+    writeln!(super::log::start(log, false)?, "draftvm: {why}")?;
     if echo {
         println!("draftvm: {why}");
     }
@@ -57,6 +52,8 @@ pub(super) fn refuse(
         remarks: None,
         retried: None,
         restored: None,
+        envfile_read: false,
+        unpinned: false,
         // no xcodebuild ran, so nothing is packed and nothing reads it
         boundary: SystemTime::now(),
     })

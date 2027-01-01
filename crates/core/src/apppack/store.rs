@@ -12,7 +12,6 @@ mod record;
 
 use super::manifest::Row;
 pub(super) use product::{product_id, safe_rel, Entry, Walked};
-pub(super) use reap::REAP_GRACE;
 pub(super) use record::{is_sha256, parse_inputs, Head, Record, FACTS_MAX};
 use sha2::{Digest, Sha256};
 use std::fs;

@@ -22,7 +22,7 @@ fn a_checkout_gets_its_own_map_and_moves_no_namespace() {
         ..lane(name)
     };
     let before = format!(
-        "$(OBJROOT)=/^intermediates $(BUILD_DIR)=/^products /Users/dv-p01=/^home /R/spm=/^spm \
+        "$(OBJROOT)=/^intermediates $(BUILD_DIR)=/^products /Users/dv-p01=/^home /R/spm/dv-p01=/^spm \
          /R/derived/dv-p01/{APP}/27B52/SourcePackages=/^packages"
     );
     assert_eq!(maps(&at("dv-p01", None)), before);
@@ -122,7 +122,7 @@ fn the_checkout_s_map_is_templated_for_the_crash_memory() {
     assert_eq!(
         value(&templated, "CLANG_OTHER_PREFIX_MAPPINGS"),
         Some(format!(
-            "$(OBJROOT)=/^intermediates $(BUILD_DIR)=/^products /Users/dv-p01=/^home /R/spm=/^spm \
+            "$(OBJROOT)=/^intermediates $(BUILD_DIR)=/^products /Users/dv-p01=/^home /R/spm/dv-p01=/^spm \
              /R/derived/dv-p01/{APP}/27B52/SourcePackages=/^packages <checkout>=/^checkout"
         ))
     );

@@ -14,9 +14,9 @@ use crate::proc::run;
 #[cfg(test)]
 pub(super) use hidden::WORK;
 pub(super) use hidden::{
-    built, ignored_under, inside, is_lockfile, is_marker, join, listed, marker_beside,
-    rows_on_disk, split, Ignored, Reads, BUILD, DERIVED_DATA, DS_STORE, NODE_MODULES, PER_USER,
-    PODS,
+    built, fuzz_compile_record, generated, ignored_under, inside, is_lockfile, is_marker, join,
+    listed, marker_beside, rows_on_disk, split, Ignored, Reads, BUILD, DERIVED_DATA, DS_STORE,
+    NODE_MODULES, PER_USER, PODS,
 };
 pub(super) use links::{target, Target};
 pub(super) use listing::{check_path, parse_index, parse_listing};

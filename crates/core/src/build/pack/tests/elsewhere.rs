@@ -89,7 +89,7 @@ fn a_project_setting_that_moves_the_app_never_packs_the_older_app() {
         };
         assert!(
             why.ends_with(
-                "Shopper.app is no product of this build: its build description makes no app there"
+                "Shopper.app in Xcode's folder for Debug Simulator apps was not made by this build"
             ),
             "{why}"
         );

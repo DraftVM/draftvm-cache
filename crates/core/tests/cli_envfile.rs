@@ -1,8 +1,8 @@
 //! The envfile guard's path is the caller's. This test binary is a third caller of `cli`, beside the two binaries: it
-//! passes a path of its own, plants a file there and sees `build` refused before xcodebuild, then builds once the
-//! file is gone. No test may stand at the host's own path, `/private/tmp/envfile`, which every session of a Mac
-//! shares, so this is the one run of the guard's wiring through a verb. A test binary of its own: its child is this
-//! binary again.
+//! passes a path of its own, plants a link there, which is refused whoever owns it, and sees `build` refused before
+//! xcodebuild, then builds once the link is gone. No test may stand at the host's own path, `/private/tmp/envfile`,
+//! which every session of a Mac shares, so this is the one run of the guard's wiring through a verb. A test binary of
+//! its own: its child is this binary again.
 
 #![allow(clippy::disallowed_methods)]
 
@@ -99,7 +99,7 @@ mod envfile {
         (out.status.code(), said.into_owned())
     }
 
-    /// With a file at the caller's path the build is refused, `off (envfile_refused)`, and xcodebuild never runs; with
+    /// With a link at the caller's path the build is refused, `off (envfile_refused)`, and xcodebuild never runs; with
     /// none, the same build runs and passes, so nothing else refuses it.
     #[test]
     fn a_build_is_refused_while_a_file_is_at_the_path_its_caller_passes_and_runs_without_one() {
@@ -110,8 +110,7 @@ mod envfile {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("bin")).unwrap();
         script(&dir.join("bin/xcodebuild"), XCODEBUILD);
-        // A link stands for another user's file: both are refused, and a test cannot make the second.
-        std::os::unix::fs::symlink(dir.join("nothing"), dir.join("envfile")).unwrap();
+        std::os::unix::fs::symlink("/nonexistent", dir.join("envfile")).unwrap();
         let (code, said) = child(&dir);
         assert_eq!(code, Some(1), "{said}");
         assert!(said.contains("(envfile_refused)"), "{said}");

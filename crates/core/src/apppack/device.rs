@@ -67,6 +67,11 @@ impl Hashes {
         });
         Hashes(files.collect())
     }
+
+    /// The SHA-256 hex blob names of the product's files, which this build's reaper spares until its record lands.
+    pub(in crate::apppack) fn blobs(&self) -> impl Iterator<Item = &str> {
+        self.0.values().map(String::as_str)
+    }
 }
 
 /// The `.app` to install, asked for only when the device needs an install: given the device's staging folder, empty
@@ -131,8 +136,8 @@ impl Devices {
 
     /// `start`, with what each file of the bundle hashes to when the caller knows it (a pack's entries, what `land`
     /// read of a build's product), so the install's stamp (`stamp`) hashes nothing again, and `held` called once the
-    /// device holds the app (installed now or before) and before its launch: a build's record reads from there
-    /// (`keep.rs`), never beside the install.
+    /// device holds the app (installed now or before) and before its launch: a build's record reads and clean-up run
+    /// from there (`keep.rs`), never beside the install.
     pub(crate) fn start_hashed(
         &self,
         udid: &Udid,

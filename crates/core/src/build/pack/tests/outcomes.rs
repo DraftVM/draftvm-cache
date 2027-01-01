@@ -1,10 +1,12 @@
 //! The wiring's outcomes that had no test of their own: a device another build holds, a lookup that is off for the
 //! checkout's own reason with a valid device, and the runner's refusals of an xcconfig and of `/tmp/envfile`, the
-//! user's own envfile, beside which no app is served or stored.
+//! envfile's.
 
+use super::after_launch::wait_for;
 use super::*;
 use crate::apppack::device::simctl::Limits;
 use crate::apppack::flight;
+use crate::build::tree;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::time::Duration;
 
@@ -103,7 +105,7 @@ fn the_runners_refusals_are_off_for_its_reason_and_ask_nothing_of_the_device() {
     };
     assert_eq!(reason, "xcconfig_refused");
     fs::create_dir_all(&rig.root).unwrap();
-    symlink(rig.root.join("nothing"), rig.root.join("envfile")).unwrap();
+    std::os::unix::fs::symlink("/nonexistent", rig.root.join("envfile")).unwrap();
     let outcome = rig.build("a");
     let (Why::Off { reason, .. }, Packed::Failed, None) = built(&outcome) else {
         panic!("not refused: {:?}", outcome.pack);
@@ -113,34 +115,112 @@ fn the_runners_refusals_are_off_for_its_reason_and_ask_nothing_of_the_device() {
     assert!(rig.sim.calls().is_empty(), "the device was asked");
 }
 
-/// The user's own envfile, written by the build itself: the build passes and its app is not stored. While the file is
-/// there nothing is looked up. Once it is gone the same miss stores, so the file is what kept the app out.
+/// The build user's own `/tmp/envfile` chooses the env file and is in no key: a build that ran beside one goes on the
+/// device and is never a pack, so an app built with env A is never served to a build with env B, nor with none. The
+/// file comes from a pre-action first (the fake's `xcb-plant`), then lies there, then names another env.
 #[test]
-fn an_envfile_of_ones_own_passes_the_build_and_neither_stores_nor_serves_an_app() {
-    let rig = Rig::new("bp-envfile-during");
+fn a_build_beside_its_users_envfile_starts_and_is_never_a_pack() {
+    let rig = Rig::new("bp-envfile-own");
     let (envfile, plant) = (rig.root.join("envfile"), rig.bin.join("xcb-plant"));
     fs::write(&plant, envfile.display().to_string()).unwrap();
-    let during = rig.build("a");
-    assert!(envfile.exists(), "the fake planted nothing");
-    let (Why::Missed(Miss::NoPack), Packed::Not(why), None) = built(&during) else {
-        panic!("{}", pack_line(&during.pack, 0));
-    };
-    assert!(why.contains("envfile"), "{why}");
-    assert!(during.ok());
-    assert_eq!((rig.xcodebuilds(), rig.keys()), (1, 0));
-    fs::remove_file(&plant).unwrap();
+    for (builds, env) in [(1, None), (2, Some(".env.a\n")), (3, Some(".env.b\n"))] {
+        if let Some(env) = env {
+            let _ = fs::remove_file(&plant);
+            fs::write(&envfile, env).unwrap();
+        }
+        let outcome = rig.build("a");
+        let (Why::Missed(Miss::NoPack), Packed::Not(why), Some(Ok(_))) = built(&outcome) else {
+            panic!("{env:?}: {:?}", outcome.pack);
+        };
+        assert_eq!(why, super::super::keep::ENVFILE_READ);
+        assert!(outcome.ok() && envfile.exists());
+        assert_eq!((rig.xcodebuilds(), rig.keys()), (builds, 0), "{env:?}");
+    }
     fs::remove_file(&envfile).unwrap();
     assert_eq!(built(&rig.build("a")).1, &Packed::Stored);
-    assert_eq!((rig.xcodebuilds(), rig.keys()), (2, 1));
-    // A stored app of the same inputs is not served beside the file: it may have been built from another env file.
-    fs::write(&envfile, ".env.staging\n").unwrap();
-    let beside = rig.build("a");
-    let (Why::Off { reason, .. }, Packed::Unkeyed, None) = built(&beside) else {
-        panic!("{}", pack_line(&beside.pack, 0));
-    };
-    assert_eq!(reason, "envfile");
-    assert!(beside.ok());
-    assert_eq!((rig.xcodebuilds(), rig.keys()), (3, 1));
+    served(&rig.build("a"));
+    // The pack of the build with no such file is not this one's.
+    fs::write(&envfile, ".env.a\n").unwrap();
+    assert_eq!(built(&rig.build("a")).0, &Why::Missed(Miss::NoPack));
+    assert_eq!((rig.xcodebuilds(), rig.keys()), (5, 1));
+}
+
+/// The same when the file goes while the build waits for its tree: xcodebuild ran with none, but the build was asked for
+/// beside one, and a pack kept for that request would be served to a build of any other file.
+#[test]
+fn a_file_that_goes_before_xcodebuild_runs_leaves_no_pack_for_another() {
+    let rig = Rig::new("bp-envfile-goes");
+    let envfile = rig.root.join("envfile");
+    let derived = rig.cache("a").env("app", None).derived_data;
+    fs::create_dir_all(&derived).unwrap();
+    fs::write(&envfile, ".env.a\n").unwrap();
+    let held = tree::lock(&derived, Duration::ZERO, false).unwrap();
+    let outcome = std::thread::scope(|s| {
+        let build = s.spawn(|| rig.build("a"));
+        // Lane::ready opens the store only after admission has inspected envfile; the tree stays locked until drop(held).
+        wait_for(&rig.root.join("apps/v1/keys"), "past admission");
+        fs::remove_file(&envfile).unwrap();
+        drop(held);
+        build.join().unwrap()
+    });
+    assert!(outcome.ok());
+    assert_eq!((rig.xcodebuilds(), rig.keys()), (1, 0));
+    fs::write(&envfile, ".env.b\n").unwrap();
+    assert_eq!(built(&rig.build("a")).0, &Why::Missed(Miss::NoPack));
+    assert_eq!((rig.xcodebuilds(), rig.keys()), (2, 0));
+}
+
+/// A project with no `Package.resolved`: Xcode chooses its packages' versions, which no key holds, so the app is no pack
+/// and no later build without the file is served one; with the file committed it is packed as ever.
+#[test]
+fn an_app_whose_package_versions_xcode_chose_is_never_a_pack() {
+    let rig = Rig::new("bp-unpinned");
+    let swiftpm = rig
+        .repo
+        .dir
+        .join("ios/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm");
+    let file = swiftpm.join("Package.resolved");
+    fs::create_dir_all(&swiftpm).unwrap();
+    fs::write(rig.bin.join("xcb-plant"), file.display().to_string()).unwrap();
+    for builds in [1, 2] {
+        let outcome = rig.build("a");
+        let (Why::Missed(_), Packed::Not(why), Some(Ok(_))) = built(&outcome) else {
+            panic!("build {builds}: {:?}", outcome.pack);
+        };
+        assert_eq!(why, super::super::keep::UNPINNED);
+        assert_eq!((rig.xcodebuilds(), rig.keys()), (builds, 0));
+        fs::remove_file(&file).unwrap();
+    }
+    fs::remove_file(rig.bin.join("xcb-plant")).unwrap();
+    fs::write(&file, "{}\n").unwrap();
+    rig.repo.commit();
+    assert_eq!(built(&rig.build("a")).1, &Packed::Stored);
+    served(&rig.build("a"));
+}
+
+/// Another user's file is waited for before the build is judged, for `envfile_wait`: gone by then, the build is taken,
+/// with a line for its log; still there, it is refused.
+#[tokio::test]
+async fn another_users_envfile_is_waited_for_before_the_build_is_judged() {
+    let rig = Rig::new("bp-envfile-wait");
+    fs::create_dir_all(&rig.root).unwrap();
+    let envfile = rig.root.join("envfile");
+    let mut cache = rig.cache("a");
+    cache.uid += 1;
+    let (req, mut wanted) = (rig.request("Debug", &[]), rig.wanted());
+    fs::write(&envfile, ".env.a\n").unwrap();
+    let (_, refused) = super::super::request::admitted(&req, &cache, &wanted).await;
+    assert_eq!(refused.unwrap_err().0, "envfile_refused");
+    wanted.envfile_wait = Duration::from_secs(60);
+    let gone = envfile.clone();
+    let other = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        fs::remove_file(gone).unwrap();
+    });
+    let (waited, taken) = super::super::request::admitted(&req, &cache, &wanted).await;
+    assert!(waited.unwrap().contains(" was another user's: waited "));
+    assert!(taken.is_ok());
+    other.join().unwrap();
 }
 
 /// A store this user cannot trust (a folder of it writable by others, or a link) is `off (store_untrusted)` and a

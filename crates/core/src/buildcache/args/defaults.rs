@@ -64,9 +64,8 @@ const READ_WAIT: Duration = Duration::from_secs(10);
 /// The tool that tells whether a plist opens and parses as this user, `read_all`'s lint.
 const PLUTIL: &str = "/usr/bin/plutil";
 
-/// The lane's user's routes, read at once (`read_all`) as that user, the one whose domains xcodebuild reads: only
-/// this process's own, the build's; a lane of another user is refused, since this user's domains are not the
-/// lane's.
+/// The lane's user's routes, read as that user, the one whose domains xcodebuild reads: only this process's own, the
+/// build's; a lane of another user is refused, since this user's domains are not the lane's.
 fn lane_default(
     program: &Path,
     lane: u32,

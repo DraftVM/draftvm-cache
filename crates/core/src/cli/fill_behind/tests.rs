@@ -43,6 +43,7 @@ fn outcome(served: bool) -> Outcome {
     let pack = match served {
         true => PackReport::Served {
             key: "k".into(),
+            native: "n".into(),
             since: Provenance {
                 lane: "a".into(),
                 at_unix_ms: 0,
@@ -71,13 +72,13 @@ fn outcome(served: bool) -> Outcome {
     }
 }
 
-/// The fill is `build` of the same target in the same lane with the resolved key, the root and socket, `--fill`, and
-/// the agent's arguments after `--` as given, a `--` among them too; no device. The order is pinned:
-/// the drivers find a fill by it.
+/// The fill is `build` of the same target in the same lane with the resolved key, the root and socket, `--fill` with
+/// the pack's native inputs, and the agent's arguments after `--` as given, a `--` among them too; no device. The
+/// order is pinned: the drivers find a fill by it.
 #[test]
 fn the_fill_is_the_same_build_in_the_same_lane_with_no_device_or_store() {
     let cache = cache_at(Path::new("/r"));
-    let args = argv(&request(CacheWanted::On), "shop", &cache);
+    let args = argv(&request(CacheWanted::On), ("shop", "k"), &cache);
     let said: Vec<String> = args.iter().map(|a| a.to_string_lossy().into()).collect();
     assert_eq!(
         said,
@@ -100,6 +101,7 @@ fn the_fill_is_the_same_build_in_the_same_lane_with_no_device_or_store() {
             "--socket",
             "/r/cas.sock",
             "--fill",
+            "k",
             "--",
             "-quiet",
             "--",
@@ -117,42 +119,50 @@ fn no_fill_starts_but_behind_a_served_pack_into_an_empty_unheld_cached_tree() {
     let socket = cache.socket.clone();
     let on = cache.env("shop", Some(&socket));
     let log = log_of(&on, &cache);
-    let mut said = Vec::new();
-    after(
-        &outcome(false),
-        (&request(CacheWanted::On), "shop"),
-        &on,
-        &cache,
-        &mut said,
+    let mut asked = Vec::new();
+    asked.push(
+        start(
+            &outcome(false),
+            (&request(CacheWanted::On), "shop"),
+            &on,
+            &cache,
+        )
+        .is_some(),
     );
     let off = request(CacheWanted::Off);
-    after(&outcome(true), (&off, "shop"), &on, &cache, &mut said);
+    asked.push(start(&outcome(true), (&off, "shop"), &on, &cache).is_some());
     let down = cache.env("shop", None);
-    after(
-        &outcome(true),
-        (&request(CacheWanted::On), "shop"),
-        &down,
-        &cache,
-        &mut said,
+    asked.push(
+        start(
+            &outcome(true),
+            (&request(CacheWanted::On), "shop"),
+            &down,
+            &cache,
+        )
+        .is_some(),
     );
     fs::create_dir_all(on.derived_data.join("Build")).unwrap();
-    after(
-        &outcome(true),
-        (&request(CacheWanted::On), "shop"),
-        &on,
-        &cache,
-        &mut said,
+    asked.push(
+        start(
+            &outcome(true),
+            (&request(CacheWanted::On), "shop"),
+            &on,
+            &cache,
+        )
+        .is_some(),
     );
     fs::remove_dir_all(on.derived_data.join("Build")).unwrap();
     // A tree that cannot be read, a file where its folder is, is not filled.
     fs::remove_dir(&on.derived_data).unwrap();
     fs::write(&on.derived_data, "").unwrap();
-    after(
-        &outcome(true),
-        (&request(CacheWanted::On), "shop"),
-        &on,
-        &cache,
-        &mut said,
+    asked.push(
+        start(
+            &outcome(true),
+            (&request(CacheWanted::On), "shop"),
+            &on,
+            &cache,
+        )
+        .is_some(),
     );
     fs::remove_file(&on.derived_data).unwrap();
     fs::create_dir(&on.derived_data).unwrap();
@@ -160,15 +170,17 @@ fn no_fill_starts_but_behind_a_served_pack_into_an_empty_unheld_cached_tree() {
     lock.push(".lock");
     let lock = PathBuf::from(lock);
     let holder = crate::tests::holding(std::slice::from_ref(&lock));
-    after(
-        &outcome(true),
-        (&request(CacheWanted::On), "shop"),
-        &on,
-        &cache,
-        &mut said,
+    asked.push(
+        start(
+            &outcome(true),
+            (&request(CacheWanted::On), "shop"),
+            &on,
+            &cache,
+        )
+        .is_some(),
     );
     drop(holder);
-    assert!(said.is_empty(), "{}", String::from_utf8_lossy(&said));
+    assert_eq!(asked, [false; 6]);
     assert!(!log.exists(), "{}", log.display());
     let filled = fills_within_10s(&request(CacheWanted::On), &on);
     // What `fills` asks, said when it refuses after the wait: a refusal here once read under the whole suite's load.
@@ -183,11 +195,43 @@ fn no_fill_starts_but_behind_a_served_pack_into_an_empty_unheld_cached_tree() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// `--json` says why a fill started and its pid, or why it did not, and nothing when none was asked for; the line on
+/// stderr says which of the two trees it fills.
+#[test]
+fn the_json_and_the_line_say_why_a_fill_started_or_did_not() {
+    let r = outcome(true);
+    assert!(to_json(&r, None).get("fill").is_none());
+    let behind = |why, started| Behind {
+        why,
+        started,
+        log: "/l".into(),
+    };
+    let ran = behind(Unbuilt::Behind, Ok(7));
+    assert_eq!(
+        to_json(&r, Some(&ran))["fill"],
+        json!({"reason": "tree_behind", "pid": 7})
+    );
+    assert!(
+        ran.line().starts_with(
+            "fill: started behind the app pack (pid 7), building this lane's kept tree (last built from other native \
+             inputs) in 3 s, unless a build comes first, for its next native edit"
+        ),
+        "{}",
+        ran.line()
+    );
+    let failed = behind(Unbuilt::Empty, Err("no".into()));
+    assert_eq!(
+        to_json(&r, Some(&failed))["fill"],
+        json!({"reason": "tree_empty", "error": "no"})
+    );
+    assert!(failed.line().starts_with("fill: not started (no); "));
+}
+
 /// Whether `fills` says yes within 10 s of the tree's holder's release: what else holds the lock a moment after is
 /// waited for, bounded only to end a hang (rule 16), never asked once.
 fn fills_within_10s(req: &BuildRequest, env: &Env) -> bool {
     let until = std::time::Instant::now() + Duration::from_secs(10);
-    while !fills(req, env) {
+    while fills(req, env, "k") != Some(Unbuilt::Empty) {
         if std::time::Instant::now() >= until {
             return false;
         }
@@ -240,7 +284,7 @@ echo \"$*\" >> '{}'
             .enable_all()
             .build()
             .unwrap()
-            .block_on(run(&fake, &req, &env, &cache))
+            .block_on(run(&fake, &req, (&env, "k"), &cache))
             .unwrap()
     };
     assert!(
@@ -288,12 +332,12 @@ fn the_fills_own_run_fails_when_its_build_fails() {
             let service = crate::tests::start(&dir).await;
             let (cache, env) = fill_in("t1", 65);
             assert!(
-                !run(&fake, &req, &env, &cache).await.unwrap(),
+                !run(&fake, &req, (&env, "k"), &cache).await.unwrap(),
                 "a failed build"
             );
             let (cache, env) = fill_in("t2", 0);
             assert!(
-                run(&fake, &req, &env, &cache).await.unwrap(),
+                run(&fake, &req, (&env, "k"), &cache).await.unwrap(),
                 "a passing build"
             );
             service.stop().await;
@@ -303,4 +347,44 @@ fn the_fills_own_run_fails_when_its_build_fails() {
         "ran\nran\n",
         "each fill built"
     );
+}
+
+/// The fill's own process waits `START_AFTER` for a tree that is behind and nothing for an empty one, on a
+/// clock that jumps to its next timer. The tree is held, so neither goes on to a build.
+#[test]
+fn the_fills_own_run_waits_three_seconds_for_a_tree_that_is_behind_and_none_for_an_empty_one() {
+    let dir = crate::tests::scratch("fill-run-waits");
+    let cache = cache_at(&dir);
+    let env = cache.env("shop", Some(&cache.socket));
+    fs::create_dir_all(&env.derived_data).unwrap();
+    let mut lock = OsString::from(env.derived_data.as_os_str());
+    lock.push(".lock");
+    let holder = crate::tests::holding(&[PathBuf::from(lock)]);
+    let req = request(CacheWanted::On);
+    let waited = || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()
+            .unwrap()
+            .block_on(async {
+                let from = tokio::time::Instant::now();
+                assert!(run(Path::new("/nowhere"), &req, (&env, "k"), &cache)
+                    .await
+                    .unwrap());
+                from.elapsed()
+            })
+    };
+    assert_eq!(waited(), Duration::ZERO, "an empty tree");
+    fs::create_dir(env.derived_data.join("Build")).unwrap();
+    let line = env.derived_data.with_file_name("draftvm-built-at-27B52");
+    fs::write(line, "other\n/w/App.xcworkspace\n").unwrap();
+    let behind = waited();
+    assert!(
+        (START_AFTER..START_AFTER + Duration::from_millis(10)).contains(&behind),
+        "{behind:?}"
+    );
+    assert_eq!(START_AFTER, Duration::from_secs(3));
+    drop(holder);
+    fs::remove_dir_all(&dir).unwrap();
 }

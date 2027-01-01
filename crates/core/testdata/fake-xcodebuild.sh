@@ -1,6 +1,6 @@
 #!/bin/sh
 # A stand-in for xcodebuild in core's runner tests (src/build/tests.rs). Its plan is a file beside the kept tree,
-# <derived data>/../fake-plan, one line per call: "<exit code> <now|wait|plant:<path>|stat:<path>> <log text>". Each
+# <derived data>/../fake-plan, one line per call: "<exit code> <now|wait|kill|plant:<path>|stat:<path>> <log text>". Each
 # call takes the next line, appends its arguments to ../fake-calls, prints DEVELOPER_DIR, the working directory,
 # XCODE_XCCONFIG_FILE (the runner never passes it) and the log text, makes the kept tree non-empty as a build
 # does and writes its build.db as llbuild does on every build, at its end (an empty one when the test made none; the
@@ -34,6 +34,7 @@ mkdir -p "$(dirname "$db")"
 [ -f "$db" ] || /usr/bin/sqlite3 "$db" "create table key_names (id integer primary key, key string unique);"
 case $when in
   plant:*) printf '.env.planted\n' > "${when#plant:}"; cp -p "${when#plant:}" "$dir/fake-planted" ;;
+  kill) kill -KILL $$ ;; # as the kernel does when memory runs out
   stat:*) cp -p "${when#stat:}" "$dir/fake-stat" ;;
 esac
 if [ "$when" = wait ]; then

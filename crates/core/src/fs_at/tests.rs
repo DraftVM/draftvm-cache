@@ -114,3 +114,80 @@ fn a_path_with_a_nul_is_refused() {
     let nul = Path::new(std::ffi::OsStr::from_bytes(b"/tmp/a\0b"));
     assert_eq!(c_path(nul).unwrap_err().kind(), io::ErrorKind::InvalidInput);
 }
+
+/// `clone_or_copy_at` says which it did: on APFS a clone in one volume, and
+/// a copy from the sealed system volume (`EXDEV`), whose bytes still land; off macOS always a copy.
+#[test]
+fn a_clone_says_whether_it_cloned_or_copied() {
+    let d = crate::tests::scratch("clone-or-copy")
+        .canonicalize()
+        .unwrap();
+    let src = d.join("src.h");
+    fs::write(&src, "bytes").unwrap();
+    let cloned = clone_or_copy_at(
+        &fs::File::open(&src).unwrap(),
+        None,
+        &path(&d.join("same.h")),
+    )
+    .unwrap();
+    assert_eq!(cloned, cfg!(target_os = "macos"));
+    assert_eq!(fs::read_to_string(d.join("same.h")).unwrap(), "bytes");
+    #[cfg(target_os = "macos")]
+    {
+        let system = Path::new("/System/Library/CoreServices/SystemVersion.plist");
+        let from = fs::File::open(system).unwrap();
+        let across = clone_or_copy_at(&from, None, &path(&d.join("across.plist"))).unwrap();
+        assert!(!across, "a file of another volume cloned");
+        assert_eq!(
+            fs::read(d.join("across.plist")).unwrap(),
+            fs::read(system).unwrap()
+        );
+    }
+}
+
+/// A tree's clone of a link is the link, never the folder it names (`CLONE_NOFOLLOW`; off macOS the copy makes it
+/// again), so a link put where an app was never brings what it leads to.
+#[test]
+fn a_tree_clone_of_a_link_is_the_link_never_what_it_names() {
+    let d = crate::tests::scratch("clone-tree-link");
+    let (real, link, to) = (d.join("Real.app"), d.join("Link.app"), d.join("To.app"));
+    fs::create_dir(&real).unwrap();
+    fs::write(real.join("Real"), "kept away").unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    clone_tree(&link, &to).unwrap();
+    assert!(
+        fs::symlink_metadata(&to).unwrap().is_symlink(),
+        "the link was followed"
+    );
+    assert_eq!(fs::read_link(&to).unwrap(), real);
+}
+
+/// Where the volume does not clone or the new name is on another volume, the tree is copied, every file, mode and
+/// link; any other failure is the clone's, and nothing is made.
+#[test]
+fn a_tree_clone_the_volume_refuses_is_copied_and_another_failure_is_its_own() {
+    let d = crate::tests::scratch("clone-tree-fallback");
+    let src = d.join("Src.app");
+    fs::create_dir(&src).unwrap();
+    fs::write(src.join("Bin"), "binary").unwrap();
+    std::os::unix::fs::symlink("Bin", src.join("Link")).unwrap();
+    for (errno, name) in [(libc::ENOTSUP, "notsup"), (libc::EXDEV, "xdev")] {
+        let dst = d.join(name);
+        or_copied(Err(io::Error::from_raw_os_error(errno)), &src, &dst).unwrap();
+        assert_eq!(fs::read(dst.join("Bin")).unwrap(), b"binary", "{name}");
+        assert_eq!(
+            fs::read_link(dst.join("Link")).unwrap(),
+            Path::new("Bin"),
+            "{name}"
+        );
+    }
+    let dst = d.join("eacces");
+    let e = or_copied(Err(io::Error::from_raw_os_error(libc::EACCES)), &src, &dst).unwrap_err();
+    assert_eq!(e.raw_os_error(), Some(libc::EACCES));
+    assert!(
+        !dst.exists(),
+        "a failure that was no refusal of the volume's copied"
+    );
+    or_copied(Ok(()), &src, &dst).unwrap();
+    assert!(!dst.exists(), "a clone that worked was copied over");
+}

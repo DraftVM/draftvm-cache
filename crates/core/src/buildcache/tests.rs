@@ -19,7 +19,7 @@ fn lane(lane: &str) -> BuildCache {
         developer_dir: DEV.into(),
         socket: SOCKET.into(),
         xcode_build: "27B52".into(),
-        envfile: Some(Path::new(ROOT).join("envfile")),
+        envfile: Some(Path::new(ROOT).join("envfile").into()),
         checkout: None,
     }
 }
@@ -38,8 +38,7 @@ fn strings(v: &[(&str, &str)]) -> Vec<(String, String)> {
 fn the_env_is_the_table_in_order() {
     let e = env_for("dv-p01", Some(SOCKET));
     let maps = format!(
-        "$(OBJROOT)=/^intermediates $(BUILD_DIR)=/^products /Users/dv-p01=/^home /R/spm=/^spm \
-         /R/derived/dv-p01/{REPO}/27B52/SourcePackages=/^packages"
+        "$(OBJROOT)=/^intermediates $(BUILD_DIR)=/^products /Users/dv-p01=/^home /R/spm/dv-p01=/^spm /R/derived/dv-p01/{REPO}/27B52/SourcePackages=/^packages"
     );
     assert_eq!(
         e.settings,
@@ -72,7 +71,7 @@ fn the_env_is_the_table_in_order() {
             "-derivedDataPath",
             &kept,
             "-packageCachePath",
-            "/R/spm",
+            "/R/spm/dv-p01",
             "-onlyUsePackageVersionsFromResolvedFile",
             "-disableAutomaticPackageResolution",
             "-showBuildTimingSummary",
@@ -82,8 +81,8 @@ fn the_env_is_the_table_in_order() {
         e.vars,
         strings(&[
             ("DEVELOPER_DIR", DEV),
-            ("DRAFTVM_CACHE_DIR", &format!("/R/repo/{REPO}")),
-            ("CP_HOME_DIR", &format!("/R/repo/{REPO}/cocoapods")),
+            ("DRAFTVM_CACHE_DIR", &format!("/R/repo/dv-p01/{REPO}")),
+            ("CP_HOME_DIR", &format!("/R/repo/dv-p01/{REPO}/cocoapods")),
         ])
     );
 }
@@ -136,31 +135,29 @@ fn the_root_and_the_home_are_canonical_in_every_path() {
     };
     let e = c.env(APP, Some(Path::new(SOCKET)));
     let (root, home) = (real.join("real-root"), real.join("real-home"));
+    let pkgs = root.join(format!("derived/dv-p01/{REPO}/27B52/SourcePackages"));
     let value = |k: &str| e.settings.iter().find(|(x, _)| x == k).unwrap().1.clone();
     assert_eq!(
         value("COMPILATION_CACHE_CAS_PATH"),
         root.join("plugin/dv-p01/27B52").display().to_string()
     );
-    let maps = format!(
+    let want_maps = format!(
         "$(OBJROOT)=/^intermediates $(BUILD_DIR)=/^products {}=/^home {}=/^spm {}=/^packages",
         home.display(),
-        root.join("spm").display(),
-        root.join(format!("derived/dv-p01/{REPO}/27B52/SourcePackages"))
-            .display()
+        root.join("spm/dv-p01").display(),
+        pkgs.display()
     );
-    assert_eq!(value("SWIFT_OTHER_PREFIX_MAPPINGS"), maps);
-    assert_eq!(value("CLANG_OTHER_PREFIX_MAPPINGS"), maps);
+    assert_eq!(value("SWIFT_OTHER_PREFIX_MAPPINGS"), want_maps);
+    assert_eq!(value("CLANG_OTHER_PREFIX_MAPPINGS"), want_maps);
     assert_eq!(
         e.derived_data,
         root.join(format!("derived/dv-p01/{REPO}/27B52"))
     );
     assert_eq!(c.plugin_store(), root.join("plugin/dv-p01/27B52"));
     assert_eq!(c.module_cache(), root.join("modules/dv-p01/27B52"));
-    assert!(e.args.contains(&root.join("spm").display().to_string()));
-    assert_eq!(
-        e.vars[1].1,
-        root.join(format!("repo/{REPO}")).display().to_string()
-    );
+    let under = |path: &str| root.join(path).display().to_string();
+    assert!(e.args.contains(&under("spm/dv-p01")));
+    assert_eq!(e.vars[1].1, under(&format!("repo/dv-p01/{REPO}")));
 }
 
 fn counts(started: u64, hits: u64, misses: u64) -> Option<Counts> {

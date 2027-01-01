@@ -3,6 +3,7 @@
 //! (`rig.rs`).
 
 mod after_launch;
+mod behind;
 mod beside_launch;
 mod crash;
 mod devices;
@@ -119,6 +120,34 @@ fn an_edit_to_a_native_input_misses_builds_once_and_stores() {
     assert_eq!(rig.xcodebuilds(), 2);
 }
 
+/// The build after one that was killed starts without the kept tree and says so; the one after that keeps it.
+#[test]
+fn the_build_after_a_killed_one_starts_without_its_tree() {
+    let rig = Rig::new("bp-cut");
+    rig.build("a");
+    let tree = rig.cache("a").env("app", None).derived_data;
+    let old = tree.join("half-written");
+    let mark = std::path::PathBuf::from(format!("{}.building", tree.display()));
+    for cut in [true, false] {
+        fs::write(&old, "").unwrap();
+        if cut {
+            fs::write(&mark, "").unwrap();
+        }
+        rig.repo
+            .write("ios/Podfile", if cut { "pod 2" } else { "pod 3" });
+        let ran = rig.xcodebuilds();
+        built(&rig.build("a"));
+        assert_eq!(rig.xcodebuilds(), ran + 1);
+        assert_eq!((old.exists(), mark.exists()), (!cut, false));
+        assert_eq!(rig.log("a").contains("the last build here was killed"), cut);
+    }
+    // A build the runner refuses runs nothing, so the last product stays.
+    fs::write(&mark, "").unwrap();
+    let ran = rig.xcodebuilds();
+    rig.run("a", &rig.request("Debug", &["-unknownFlag"]), &rig.wanted());
+    assert_eq!((rig.xcodebuilds(), old.exists()), (ran, true));
+}
+
 /// Each build takes 0.3 s, so without the flight every lane is past its lookup before the first product is stored;
 /// with it the count is one however the lanes are scheduled.
 #[test]
@@ -222,6 +251,13 @@ fn a_failed_build_stores_nothing() {
     );
     assert_eq!(rig.keys(), 0);
     assert_eq!(rig.sim.calls(), ["list"]);
+    assert!(
+        rig.log("a")
+            .lines()
+            .any(|l| l.starts_with("draftvm: before xcodebuild: ")),
+        "{}",
+        rig.log("a")
+    );
     fs::remove_file(rig.bin.join("xcb-fails")).unwrap();
     let passed = rig.build("a");
     let (why, packed, _) = built(&passed);
@@ -268,6 +304,8 @@ fn only_an_incremental_cached_build_that_compiled_something_is_quoted() {
         remarks: None,
         retried: None,
         restored: None,
+        envfile_read: false,
+        unpinned: false,
         boundary: std::time::SystemTime::UNIX_EPOCH,
     };
     assert!(times::quotes(&result(Status::Miss, 0, 3)));

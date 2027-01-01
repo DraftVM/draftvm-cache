@@ -4,11 +4,16 @@
 
 // The helpers unwrap as the tests do: clippy's test allowance reaches a cfg(test) module, not a free helper.
 #[cfg(test)]
+#[path = "common/root.rs"]
+mod root;
+
+#[cfg(test)]
 mod stop {
+    use super::root::root;
     use std::io::{Read, Write};
     use std::net::TcpStream;
     use std::os::unix::fs::PermissionsExt;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::process::{Child, Command};
     use std::time::{Duration, Instant};
 
@@ -39,30 +44,6 @@ mod stop {
             assert!(t0.elapsed() < Duration::from_secs(10), "{what}");
             std::thread::sleep(Duration::from_millis(20));
         }
-    }
-
-    /// A test's folder, removed when dropped, a failed test's too.
-    struct Root(PathBuf);
-
-    impl std::ops::Deref for Root {
-        type Target = Path;
-        fn deref(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl Drop for Root {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    /// A fresh root under the temp folder, named `name` and this process.
-    fn root(name: &str) -> Root {
-        let root = std::env::temp_dir().join(format!("dvw-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        Root(root)
     }
 
     /// `cas` with Gradle's front end on a port the system picks, and that address once its start line names it.

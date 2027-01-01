@@ -17,10 +17,14 @@
 //! folder and file made, and a child added or removed moves a folder's two times to one value. The identities never
 //! leave the process: the lookup leaves them under its key.
 //!
+//! A folder codegen writes in (`codegen.rs`) is asked by its times too, but a time codegen itself set there
+//! is excused when nothing else under `build/generated` moved.
+//!
 //! The price, for a folder on the way to a learned input alone (deep under `Pods/` or `node_modules/`, known only
 //! after the build, so no identity from before it exists): its change time also moves when a direct child of it is
 //! added, removed or renamed, so a build that does that there is not recorded, and the reason names that folder.
 
+use super::codegen::{excused, Listing};
 use super::installed::stamp;
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -38,10 +42,9 @@ const STEPS: usize = 4096;
 /// moved or copied into place with an old modification time (`mv`, `cp -p`, `tar x`, `rsync -t`), or written by a
 /// tool that keeps whole seconds, still has the change time of the moment it got there, which no tool can set.
 pub(in crate::apppack) fn changed_at(meta: &fs::Metadata) -> SystemTime {
-    let at = |(secs, nanos): (u64, u32)| UNIX_EPOCH + Duration::new(secs, nanos);
     // No modification time is no later time: the change time alone then says when.
     let modified = meta.modified().unwrap_or(UNIX_EPOCH);
-    modified.max(at(stamp(meta.ctime(), meta.ctime_nsec())))
+    modified.max(changed(meta))
 }
 
 /// What of an input changed at or after the start.
@@ -71,7 +74,7 @@ type Seen = Option<(bool, Option<PathBuf>)>;
 
 /// What a folder or link is, beyond its path: another one at the path, or this one retargeted, is another identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Identity {
+pub(super) struct Identity {
     dev: u64,
     ino: u64,
     born: Option<SystemTime>,
@@ -79,7 +82,7 @@ struct Identity {
 }
 
 impl Identity {
-    fn of(meta: &fs::Metadata, to: Option<PathBuf>) -> Identity {
+    pub(super) fn of(meta: &fs::Metadata, to: Option<PathBuf>) -> Identity {
         Identity {
             dev: meta.dev(),
             ino: meta.ino(),
@@ -89,9 +92,22 @@ impl Identity {
     }
 }
 
-/// The identities of the folders and links on the way to some files, by absolute path, taken at a lookup.
+/// The modification time of `meta` alone.
+pub(super) fn modified(meta: &fs::Metadata) -> SystemTime {
+    let (secs, nanos) = stamp(meta.mtime(), meta.mtime_nsec());
+    UNIX_EPOCH + Duration::new(secs, nanos)
+}
+
+/// The change time of `meta` alone.
+pub(super) fn changed(meta: &fs::Metadata) -> SystemTime {
+    let (secs, nanos) = stamp(meta.ctime(), meta.ctime_nsec());
+    UNIX_EPOCH + Duration::new(secs, nanos)
+}
+
+/// The identities of the folders and links on the way to some files, by absolute path, and what the folders codegen
+/// writes in held, taken at a lookup.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(in crate::apppack) struct Folders(HashMap<PathBuf, Identity>);
+pub(in crate::apppack) struct Folders(HashMap<PathBuf, Identity>, Vec<Listing>);
 
 impl Folders {
     /// The folders and links under the checkout `root` on the way to each of `files` (absolute), through each link:
@@ -110,7 +126,12 @@ impl Folders {
                 Some(to)
             });
         }
-        Folders(found)
+        Folders(found, Vec::new())
+    }
+
+    /// Lists the folder codegen writes in at `top` (absolute) too, when it can be listed whole.
+    pub(in crate::apppack) fn codegen(&mut self, top: &Path) {
+        self.1.extend(Listing::of(top));
     }
 }
 
@@ -162,6 +183,8 @@ pub(in crate::apppack) struct Since<'a> {
     seen: HashMap<PathBuf, Seen>,
     /// The identities the lookup before the build took: a name among them is asked for its identity.
     before: Option<&'a Folders>,
+    /// The folders under one codegen writes in where nothing but folders' times changed, each with its time at the lookup.
+    dated: HashMap<&'a Path, SystemTime>,
 }
 
 impl<'a> Since<'a> {
@@ -172,7 +195,7 @@ impl<'a> Since<'a> {
     }
 
     /// The questions about a build that began at `started` in the checkout `root` (canonical), with the identities the
-    /// lookup before it took (`Folders::of`), if one did.
+    /// lookup before it took (`Folders`), if one did.
     pub(in crate::apppack) fn with(
         root: &'a Path,
         started: SystemTime,
@@ -183,19 +206,28 @@ impl<'a> Since<'a> {
             started,
             seen: HashMap::new(),
             before,
+            dated: HashMap::new(),
         }
+    }
+
+    /// The same questions with codegen's folders listed again now, so asked for once every file was read. Only learned
+    /// inputs need it: each folder above a keyed one has its identity from the lookup.
+    pub(super) fn after_codegen(mut self) -> Since<'a> {
+        let listed = self.before.into_iter().flat_map(|b| &b.1);
+        let unmoved = listed.filter_map(Listing::unmoved).flatten();
+        self.dated = unmoved.map(|(at, was)| (at.as_path(), *was)).collect();
+        self
     }
 
     /// Whether the name at `at`, described by `meta`, changed in a way that can put other bytes under it: by its
     /// identity against the lookup's when one was taken (or its change time moved after the start and away from its
-    /// modification time: it was itself renamed, or its mode changed), else by its times.
+    /// modification time: it was itself renamed, or its mode changed), else by its times, one codegen set excused.
     fn moved(&self, at: &Path, meta: &fs::Metadata, to: &Option<PathBuf>) -> bool {
         let Some(was) = self.before.and_then(|b| b.0.get(at)) else {
-            return changed_at(meta) >= self.started;
+            let set = |was: &SystemTime| excused(meta, *was);
+            return changed_at(meta) >= self.started && !self.dated.get(at).is_some_and(set);
         };
-        let at_ = |(secs, nanos): (u64, u32)| UNIX_EPOCH + Duration::new(secs, nanos);
-        let ctime = at_(stamp(meta.ctime(), meta.ctime_nsec()));
-        let mtime = at_(stamp(meta.mtime(), meta.mtime_nsec()));
+        let (ctime, mtime) = (changed(meta), modified(meta));
         Identity::of(meta, to.clone()) != *was || (ctime >= self.started && ctime != mtime)
     }
 

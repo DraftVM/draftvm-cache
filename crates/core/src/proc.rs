@@ -1,4 +1,5 @@
-//! One bounded run of a tool: the app pack's (`git`, `/usr/bin/sqlite3`, simctl's `PlistBuddy`):
+//! One bounded run of a tool: the app pack's (`git`, `/usr/bin/sqlite3`, simctl's `PlistBuddy`) and the build cache's
+//! `unlock` (`chflags`, `find`, `chmod`):
 //! its input written, its output read up to a bound, and a deadline, so a tool that hangs or floods is a refusal with
 //! a reason and never a hung build. The tool leads a process group of its own, killed whole however
 //! the run ends: git runs a checkout's clean filters as children of its own, which outlive it and hold its pipes. And

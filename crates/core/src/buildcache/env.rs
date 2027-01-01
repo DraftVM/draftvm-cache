@@ -1,6 +1,7 @@
 //! `BuildCache::env`, the one tested table: the settings, options and environment of a build on the kept tree.
 
 use super::{socket_for, BuildCache, Env, Namespace};
+use crate::build::packages::PINNED;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
@@ -84,8 +85,8 @@ pub(crate) const ALWAYS: [(&str, &str); 4] = [
 /// The settings a build carries with caching on or off unless the agent's own arguments set them, the agent's value
 /// then the only one (`yield_defaults`), each with its value for the lane. None changes a key, so none enters the digest
 /// and a new one re-keys no pack.
-/// - `DEBUG_INFORMATION_FORMAT=dwarf`, no dSYM: no `GenerateDSYMFile` step in a Debug build. Both values give clang
-///   and Swift the same `-g`.
+/// - `DEBUG_INFORMATION_FORMAT=dwarf`, no dSYM, in a Debug configuration only (`build/spawn.rs`, `passed`): no
+///   `GenerateDSYMFile` step there. Both values give clang and Swift the same `-g`.
 /// - `MODULE_CACHE_DIR` at the lane's `module_cache`, beside its plugin store, out of the kept tree: a new
 ///   DerivedData of a known lane keeps the scanner's modules, which clang reuses only beside the plugin store that
 ///   built them, so it is never shared across lanes. Explicit compiles clear the path and Swift's is cache-invariant,
@@ -136,22 +137,16 @@ impl BuildCache {
             .join(&self.lane)
             .join(&folder)
             .join(&self.xcode_build);
-        let repo_dir = root.join("repo").join(&folder);
+        let repo_dir = self.repo().join(&folder);
         let args = [
             "-derivedDataPath".to_string(),
             derived_data.display().to_string(),
             "-packageCachePath".to_string(),
-            root.join("spm").display().to_string(),
+            self.packages().display().to_string(),
         ]
         .into_iter()
-        .chain(
-            [
-                "-onlyUsePackageVersionsFromResolvedFile",
-                "-disableAutomaticPackageResolution",
-                "-showBuildTimingSummary",
-            ]
-            .map(String::from),
-        )
+        .chain(PINNED.map(String::from))
+        .chain(["-showBuildTimingSummary"].map(String::from))
         .collect();
         let checkout = self.checkout_map();
         let notes = match (&self.checkout, &checkout, socket) {
@@ -168,7 +163,6 @@ impl BuildCache {
             off: None,
             notes,
             settings: self.settings(
-                &root,
                 socket,
                 MapPaths::Build {
                     source_packages: &source_packages,
@@ -197,11 +191,7 @@ impl BuildCache {
         Namespace {
             app: app.to_string(),
             xcode_build: self.xcode_build.clone(),
-            env_digest: self.digest(self.settings(
-                &canonical(&self.root),
-                Some(&self.socket),
-                MapPaths::Template,
-            )),
+            env_digest: self.digest(self.settings(Some(&self.socket), MapPaths::Template)),
         }
     }
 
@@ -212,6 +202,10 @@ impl BuildCache {
     fn digest(&self, rows: Vec<(String, String)>) -> String {
         let home = format!("{}=/^home", canonical(&self.home).display());
         let name = |xcode_build: &str| socket_for(Path::new(""), xcode_build).display().to_string();
+        // Without the lane, as before each had its own, so no namespace changed with it.
+        let map = |of: &Path| format!(" {}=/^spm", of.display());
+        let root = canonical(&self.root);
+        let (spm, shared) = (map(&self.packages()), map(&root.join(super::lane::SPM)));
         let (socket, template) = (name(&self.xcode_build), name("<xcode build>"));
         let lines: Vec<String> = rows
             .into_iter()
@@ -224,28 +218,11 @@ impl BuildCache {
                 _ => format!(
                     "{k}={}",
                     v.replacen(&home, &format!("{HOME_TEMPLATE}=/^home"), 1)
+                        .replacen(&spm, &shared, 1)
                 ),
             })
             .collect();
         format!("{:x}", Sha256::digest(lines.join("\n")))
-    }
-
-    /// Xcode's own plugin store for this lane and Xcode, `plugin/<lane>/<xcode build>` on the cache root: the same
-    /// string for a lane on every Mac, since the path enters a bridging header's PCH key.
-    pub(crate) fn plugin_store(&self) -> PathBuf {
-        canonical(&self.root)
-            .join("plugin")
-            .join(&self.lane)
-            .join(&self.xcode_build)
-    }
-
-    /// The lane's module cache for this Xcode, `modules/<lane>/<xcode build>` on the cache root, beside its plugin store
-    /// (`DEFAULTS`).
-    pub(crate) fn module_cache(&self) -> PathBuf {
-        canonical(&self.root)
-            .join("modules")
-            .join(&self.lane)
-            .join(&self.xcode_build)
     }
 
     /// The checkout's map's left side, the checkout as git names it (`canonical`); `None` with no checkout, and the
@@ -276,12 +253,7 @@ impl BuildCache {
 
     /// The cached table's rows; `paths` holds the left sides of the two maps that differ by build, the build's own
     /// (`checkout_map`'s for the checkout) or the templates for the namespace.
-    fn settings(
-        &self,
-        root: &Path,
-        socket: Option<&Path>,
-        paths: MapPaths<'_>,
-    ) -> Vec<(String, String)> {
+    fn settings(&self, socket: Option<&Path>, paths: MapPaths<'_>) -> Vec<(String, String)> {
         let mut rows: Vec<(String, String)> = Vec::new();
         if let Some(socket) = socket {
             let (source_packages, checkout) = match paths {
@@ -304,7 +276,7 @@ impl BuildCache {
             let mut maps = format!(
                 "{MAP_OBJROOT} {MAP_BUILD_DIR} {}=/^home {}=/^spm {source_packages}=/^packages",
                 canonical(&self.home).display(),
-                root.join("spm").display()
+                self.packages().display()
             );
             if let Some(checkout) = checkout {
                 maps.push_str(&format!(" {checkout}{TO_CHECKOUT}"));
@@ -402,7 +374,7 @@ pub(crate) fn unmappable_path(path: &Path) -> Option<(char, PathBuf)> {
 
 /// `p` as the compiler sees it, every symlink resolved, so the prefix maps and the plugin store's path in a PCH key
 /// match; a path that does not exist yet as given (`prepare` makes the root first).
-fn canonical(p: &Path) -> PathBuf {
+pub(super) fn canonical(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 

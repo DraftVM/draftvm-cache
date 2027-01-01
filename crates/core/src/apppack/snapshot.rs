@@ -5,6 +5,8 @@
 //! is, and removed when dropped (a killed build's is the reaper's).
 
 use super::AppPacks;
+use crate::fs_at::clone_tree;
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -21,6 +23,11 @@ impl Snapshot {
     /// The copied `.app`, under the same name as the product.
     pub(crate) fn app(&self) -> &Path {
         &self.app
+    }
+
+    /// The snapshot folder's name under `tmp/`, which this build's reaper spares while the build holds it.
+    pub(crate) fn dir_name(&self) -> Option<&OsStr> {
+        self.folder.file_name()
     }
 }
 
@@ -55,62 +62,6 @@ impl AppPacks {
     }
 }
 
-#[cfg(target_os = "macos")]
-use apfs::clone_tree;
-#[cfg(not(target_os = "macos"))]
-use no_clone::clone_tree;
-
-/// Its own name per platform.
-#[cfg(target_os = "macos")]
-mod apfs {
-    use crate::fs_at::{c_path, CLONE_NOFOLLOW};
-    use std::io;
-    use std::path::Path;
-
-    /// `src`'s tree at `dst`, which must not exist: one `clonefile(2)` on APFS, never following a link at `src`.
-    pub(super) fn clone_tree(src: &Path, dst: &Path) -> io::Result<()> {
-        let (s, d) = (c_path(src)?, c_path(dst)?);
-        // SAFETY: clonefile(2) reads two NUL-terminated paths that live through the call and writes no memory of ours.
-        if unsafe { libc::clonefile(s.as_ptr(), d.as_ptr(), CLONE_NOFOLLOW) } == 0 {
-            return Ok(());
-        }
-        let e = io::Error::last_os_error();
-        match e.raw_os_error() {
-            // A volume that does not clone, or another volume: a copy.
-            Some(libc::ENOTSUP) | Some(libc::EXDEV) => super::copy_tree(src, dst),
-            _ => Err(e),
-        }
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-mod no_clone {
-    use std::io;
-    use std::path::Path;
-
-    /// Off macOS there is no clone: `src`'s tree at `dst` by copy.
-    pub(super) fn clone_tree(src: &Path, dst: &Path) -> io::Result<()> {
-        super::copy_tree(src, dst)
-    }
-}
-
-/// `src`'s tree at `dst`, file by file: folders made, files copied with their mode, links made again as written.
-fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
-    let meta = fs::symlink_metadata(src)?;
-    if meta.is_symlink() {
-        return std::os::unix::fs::symlink(fs::read_link(src)?, dst);
-    }
-    if !meta.is_dir() {
-        return fs::copy(src, dst).map(drop);
-    }
-    fs::create_dir(dst)?;
-    for entry in fs::read_dir(src)? {
-        let entry = entry?;
-        copy_tree(&entry.path(), &dst.join(entry.file_name()))?;
-    }
-    fs::set_permissions(dst, meta.permissions())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,7 +90,12 @@ mod tests {
         drop(snap);
         assert!(!folder.exists());
         let copied = top.join("copied.app");
-        copy_tree(&app, &copied).unwrap();
+        crate::fs_at::copy_tree(&app, &copied).unwrap();
         assert_eq!(tree(&copied), tree(&app));
+        let fifo = crate::fs_at::c_path(&app.join("fifo")).unwrap();
+        // SAFETY: mkfifo(2) reads a NUL-terminated path that lives through the call.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        let e = crate::fs_at::copy_tree(&app, &top.join("with-fifo.app")).unwrap_err();
+        assert!(e.to_string().contains("fifo is no file"), "{e}");
     }
 }

@@ -242,6 +242,7 @@ fn a_build_of_the_same_tree_behind_a_waiting_build_still_builds() {
     let waits = Wanted {
         join: Duration::from_millis(300),
         tree_wait: Duration::from_secs(60),
+        envfile_wait: Duration::ZERO,
         ..rig.wanted()
     };
     let tree = crate::build::tree::lock_path(&rig.cache("a").env("app", None).derived_data);

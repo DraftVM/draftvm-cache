@@ -69,8 +69,9 @@ done
 echo "$dd" >> "$D/xcb-calls"
 [ -e "$D/xcb-left" ] && [ ! -e "$D/xcb-left-ended" ] && echo "$dd" >> "$D/xcb-raced"
 if [ -f "$D/xcb-lock" ]; then
-  # fstat of each descriptor: macOS's /dev/fd/N names the descriptor, never the file, so `test -ef` cannot tell
-  python3 -I -c 'import os, sys
+  # fstat of each descriptor: macOS's /dev/fd/N names the descriptor, never the file, so `test -ef` cannot tell. With
+  # no DEVELOPER_DIR: the runner's is no Xcode here, and /usr/bin/python3, xcrun's shim, fails under it
+  env -u DEVELOPER_DIR python3 -I -c 'import os, sys
 t = os.stat(sys.argv[1])
 def same(fd):
     try:
@@ -105,6 +106,7 @@ else
   sig=$(printf '%032x' "$(printf '%s|%s|%s' "$tbd" "$*" "$(ls "$D" | grep -c '^xcb-no-app$')" | cksum | cut -d' ' -f1)")
   mkdir -p "$data/$sig.xcbuilddata"
   outputs="\"<Touch $tbd/Shopper.app>\""
+  [ -e "$D/xcb-two-apps" ] && outputs="$outputs,\"<Touch $tbd/Other.app>\""
   [ -e "$D/xcb-no-app" ] && outputs=""
   printf '{"commands":{"P0:target-App:Debug:Touch":{"outputs":[%s]}}}\n' "$outputs" > "$data/$sig.xcbuilddata/manifest.json"
   [ "$(tail -n 1 "$data/prior-build-descriptions.txt" 2>/dev/null)" = "$sig" ] || echo "$sig" >> "$data/prior-build-descriptions.txt"
@@ -214,6 +216,7 @@ impl Rig {
             join: Duration::from_secs(3600),
             environment: vec![("PATH".into(), "/usr/bin".into())],
             tree_wait: Duration::from_secs(3600),
+            envfile_wait: Duration::ZERO,
         }
     }
 
@@ -326,7 +329,7 @@ pub(super) fn cache_at(root: &Path, lane: &str) -> BuildCache {
         developer_dir: "/Dev".into(),
         socket: root.join("cas-27B52.sock"),
         xcode_build: "27B52".into(),
-        envfile: Some(root.join("envfile")),
+        envfile: Some(root.join("envfile").into()),
         checkout: None,
     }
 }

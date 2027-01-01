@@ -42,8 +42,9 @@ const PRIOR_TAIL: u64 = 4096;
 /// The bare React Native app's manifest is 41 MB.
 const MANIFEST_MAX: u64 = 512 << 20;
 
-/// The one `.app` in the products folder of `configuration`; none, several, or one that is not this build's is no
-/// product to pack. `started` is when the runner was called.
+/// The one `.app` this build made in the products folder of `configuration`; none, several, or one that is not this build's is no
+/// product to pack. `started` is when the runner was called. The refusals name apps and the configuration, never this
+/// Mac's paths.
 pub(super) fn find(
     derived_data: &Path,
     configuration: &str,
@@ -52,32 +53,65 @@ pub(super) fn find(
     let dir = derived_data
         .join("Build/Products")
         .join(format!("{configuration}-iphonesimulator"));
-    let mut apps = fs::read_dir(&dir)
-        .map_err(|e| format!("no products in {}: {e}", dir.display()))?
+    let mut apps: Vec<PathBuf> = fs::read_dir(&dir)
+        .map_err(|e| {
+            format!(
+                "the build left no app in Xcode's folder for {configuration} Simulator apps ({})",
+                e.kind()
+            )
+        })?
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "app") && p.is_dir());
-    let app = match (apps.next(), apps.next()) {
-        (Some(app), None) => app,
-        (None, _) => return Err(format!("the build left no .app in {}", dir.display())),
-        _ => {
+        .filter(|p| p.extension().is_some_and(|x| x == "app") && p.is_dir())
+        .collect();
+    // Another scheme's app of an earlier build lies in the same folder.
+    if apps.len() > 1 {
+        apps.retain(|app| described(derived_data, app, started) != Ok(false));
+    }
+    let app = match (apps.pop(), apps.is_empty()) {
+        (Some(app), true) => app,
+        (None, _) => {
             return Err(format!(
-                "the build left more than one .app in {}",
-                dir.display()
+                "the build left no app in Xcode's folder for {configuration} Simulator apps"
             ))
+        }
+        (Some(last), false) => {
+            apps.push(last);
+            return Err(several(derived_data, &apps, started));
         }
     };
     match described(derived_data, &app, started) {
         Ok(true) => Ok(app),
         Ok(false) => Err(format!(
-            "{} is no product of this build: its build description makes no app there",
-            app.display()
+            "{} in Xcode's folder for {configuration} Simulator apps was not made by this build",
+            name(&app)
         )),
         Err(_) if touched_since(&app, started) => Ok(app),
         Err(why) => Err(format!(
             "{} was not made by this build, and its build description could not be read ({why})",
-            app.display()
+            name(&app)
         )),
+    }
+}
+
+fn name(app: &Path) -> String {
+    let name = app.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
+/// Why none of `apps`, two or more, is the product.
+fn several(derived_data: &Path, apps: &[PathBuf], started: SystemTime) -> String {
+    let mut names: Vec<String> = apps.iter().map(|app| name(app)).collect();
+    names.sort();
+    let last = names.pop().unwrap_or_default();
+    let (count, names) = (apps.len(), names.join(", "));
+    match described(derived_data, &apps[0], started) {
+        Ok(_) => format!(
+            "this scheme builds {count} apps, {names} and {last}; pass a scheme that builds one"
+        ),
+        Err(why) => format!(
+            "there are {count} apps, {names} and {last}, and which of them this build made could not be read ({why})"
+        ),
     }
 }
 

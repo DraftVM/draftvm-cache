@@ -213,3 +213,89 @@ fn an_entry_that_cannot_be_deleted_is_counted_and_passed_over() {
     assert_eq!((reaped.skipped, reaped.blobs), (1, 0));
     assert!(s.blob(&blob).exists());
 }
+
+/// `reap_sparing` leaves this build's own aged snapshot, held key (with its blobs) and landed blobs
+/// alone even at `max_bytes = 0`, while still reaping older unspared entries in every folder; it spares a torn regular
+/// file under the build's key while reaping other aged torn records and any hostile directory planted at that key.
+#[test]
+fn the_reaper_spares_the_named_snapshot_key_and_blobs_while_reaping_older_entries() {
+    use super::Spare;
+    use std::collections::BTreeSet;
+    use std::ffi::OsStr;
+
+    let now = SystemTime::now();
+    let (s, own) = three("st-reap-spare", now);
+    let key_a = "a".repeat(64);
+    let (snap_ours, snap_stale) = (
+        s.dir.join(TMP).join("snap-ours"),
+        s.dir.join(TMP).join("snap-stale"),
+    );
+    for dir in [&snap_ours, &snap_stale] {
+        fs::create_dir_all(dir).expect("a snapshot folder");
+        age(dir, now, 3600);
+    }
+    let landed_ours = s.land_bytes(b"ours").expect("our blob");
+    let orphan_stale = s.land_bytes(b"orphan").expect("stale blob");
+    age(&s.blob(&landed_ours), now, 3600);
+    age(&s.blob(&orphan_stale), now, 3600);
+    let spare = Spare {
+        tmp: Some(OsStr::new("snap-ours")),
+        key: Some(&key_a),
+        blobs: BTreeSet::from([landed_ours.as_str()]),
+    };
+    assert_eq!(
+        s.reap_sparing(0, now, GRACE, &spare).expect("reaped"),
+        Reaped {
+            keys: 2,
+            blobs: 3,
+            bytes: 26,
+            skipped: 0,
+        }
+    );
+    assert!(snap_ours.is_dir() && !snap_stale.exists());
+    assert_eq!(names(&s.dir.join(KEYS)), std::slice::from_ref(&key_a));
+    assert!(s.blob(&own[0]).exists() && !s.blob(&own[1]).exists() && !s.blob(&own[2]).exists());
+    assert!(s.blob(&landed_ours).exists() && !s.blob(&orphan_stale).exists());
+
+    let s2 = store("st-reap-spare-torn");
+    for name in ["spared", "stale"] {
+        let p = s2.dir.join(KEYS).join(name);
+        fs::write(&p, "torn").expect("torn");
+        age(&p, now, 3600);
+    }
+    let spare_torn = Spare {
+        key: Some("spared"),
+        ..Spare::default()
+    };
+    assert_eq!(
+        s2.reap_sparing(u64::MAX, now, GRACE, &spare_torn)
+            .expect("reaped"),
+        Reaped {
+            keys: 1,
+            blobs: 0,
+            bytes: 0,
+            skipped: 0,
+        }
+    );
+    assert_eq!(names(&s2.dir.join(KEYS)), ["spared"]);
+
+    let s3 = store("st-reap-spare-hostile-dir");
+    let hostile_dir = s3.dir.join(KEYS).join("hostile-dir");
+    fs::create_dir(&hostile_dir).expect("hostile dir");
+    age(&hostile_dir, now, 3600);
+    let spare_dir = Spare {
+        key: Some("hostile-dir"),
+        ..Spare::default()
+    };
+    assert_eq!(
+        s3.reap_sparing(u64::MAX, now, GRACE, &spare_dir)
+            .expect("reaped"),
+        Reaped {
+            keys: 1,
+            blobs: 0,
+            bytes: 0,
+            skipped: 0,
+        }
+    );
+    assert!(!hostile_dir.exists());
+}

@@ -11,7 +11,7 @@
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -101,6 +101,40 @@ pub(crate) fn lock(path: &Path, wait: Duration) -> io::Result<Option<Flight>> {
     }
 }
 
+/// Locks an existing regular lock file at `path` without creating one (`leftovers::sweep`): `None` when absent,
+/// a non-regular entry (symlink, FIFO or directory, opened with `O_NONBLOCK | O_NOFOLLOW` so a hostile entry never
+/// hangs the sweep), held by another build, or removed before the lock landed, so a concurrent holder dropping its
+/// lock never causes a phantom lock file to be created and counted as a leftover.
+pub(crate) fn try_lock_existing(path: &Path) -> io::Result<Option<Flight>> {
+    let file = match OpenOptions::new()
+        .write(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) || matches!(
+                e.raw_os_error(),
+                Some(libc::ELOOP | libc::ENXIO | libc::EISDIR)
+            ) =>
+        {
+            return Ok(None);
+        }
+        Err(e) => return Err(e),
+    };
+    if !file.metadata()?.is_file() {
+        return Ok(None);
+    }
+    match file.try_lock() {
+        Ok(()) => Ok(held(file, path)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
+}
+
 /// Whether the open `file` is locked by this descriptor by `until`, tried every `POLL`, or is where no lock can be
 /// taken (`flock` refused, as on a FIFO), which the caller takes as locked and says what that leaves; false when
 /// another holds it past `until`. For a lock on a file another process may hold that is no flight's
@@ -124,9 +158,9 @@ fn held(file: File, path: &Path) -> Option<Flight> {
     })
 }
 
-/// Whether `path` still names the open `file`.
+/// Whether `path` still names the open `file` without following symlinks.
 fn same_file(file: &File, path: &Path) -> bool {
-    match (file.metadata(), fs::metadata(path)) {
+    match (file.metadata(), fs::symlink_metadata(path)) {
         (Ok(a), Ok(b)) => a.ino() == b.ino() && a.dev() == b.dev(),
         _ => false,
     }

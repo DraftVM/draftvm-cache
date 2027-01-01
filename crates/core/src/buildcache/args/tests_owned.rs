@@ -17,7 +17,7 @@ fn every_setting_the_cached_env_carries_is_removed_and_named_by_the_filter() {
         developer_dir: "/Dev".into(),
         socket: "/s.sock".into(),
         xcode_build: "27B52".into(),
-        envfile: Some("/R/envfile".into()),
+        envfile: Some(std::path::PathBuf::from("/R/envfile").into()),
         checkout: None,
     };
     let settings = c.env("app", Some(Path::new("/s.sock"))).settings;

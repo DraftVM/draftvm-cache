@@ -5,6 +5,7 @@
 mod app_key;
 pub(crate) mod args;
 mod env;
+mod lane;
 mod module_cache;
 
 use crate::rpc::counts::CountsReply as Counts;
@@ -33,6 +34,16 @@ pub(crate) enum CacheWanted {
     /// caching (`recover.rs`' `rebuild`). A crash remembered beside the tree still runs it uncached, as the lane's next
     /// build of it would run (`crashed.rs`).
     Only,
+}
+
+impl CacheWanted {
+    /// Why a build that wants this runs uncached; none when it wants the cache.
+    pub(crate) fn off(self) -> Option<Reason> {
+        match self {
+            CacheWanted::Off => Some(Reason::CacheOffRequested),
+            CacheWanted::On | CacheWanted::Only => None,
+        }
+    }
 }
 
 /// Whose entries they are, `<app>/<xcode build>/<env digest>`, so a build never sees
@@ -165,7 +176,7 @@ pub(crate) struct BuildCache {
     pub(crate) developer_dir: PathBuf,
     pub(crate) socket: PathBuf,
     pub(crate) xcode_build: String,
-    pub(crate) envfile: Option<PathBuf>,
+    pub(crate) envfile: Option<crate::build::envfile::Place>,
     /// The build's checkout: the git top level of its container's folder, mapped as `/^checkout` so another checkout
     /// of the app, at another folder or in another lane, shares the keys of what it builds from outside a project's
     /// own folder. `None` outside a git checkout and for the commands that build nothing; `env`'s `checkout_map` says
@@ -206,7 +217,10 @@ impl BuildCache {
             CacheWanted::Off => uncached(&self.env(app, None)),
         };
         let spool = self.root.join("spool").join(self.uid.to_string());
-        for dir in [&env.derived_data, &self.plugin_store(), &spool] {
+        let packages = self.packages();
+        let repo = self.repo();
+        let own = [&env.derived_data, &self.plugin_store(), &spool];
+        for dir in own.into_iter().chain([&packages, &repo]) {
             fs::DirBuilder::new()
                 .recursive(true)
                 .mode(0o700)

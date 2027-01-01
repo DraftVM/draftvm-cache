@@ -1,10 +1,12 @@
 //! No `xcodebuild`, no Simulator: the product is a folder the test makes, as a build would leave it.
 
 mod clock;
+mod compile_records;
 mod corrupt;
 mod doubt;
 mod env;
 mod faults;
+mod generated;
 mod hidden;
 mod hostile;
 mod identity;

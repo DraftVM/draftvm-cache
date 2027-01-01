@@ -16,7 +16,7 @@ mod manifest;
 pub mod memo;
 mod recipe_rn;
 mod recording;
-mod snapshot;
+pub(crate) mod snapshot;
 mod store;
 #[cfg(test)]
 pub(crate) mod testrepo;
@@ -46,9 +46,6 @@ use store::{Entry, Record, Store};
 /// versions on one cache root never take each other's packs for torn. Moves when a record's or a blob's format
 /// changes in a way an older binary would misread.
 const LAYOUT: &str = "v1";
-
-/// What the layout before versions put directly in `apps/`, removed by the reaper.
-const OLD_LAYOUT: [&str; 3] = ["keys", "blobs", "tmp"];
 
 /// The most lookups' identities one process keeps: a build makes one or two lookups.
 const LOOKUPS_MAX: usize = 64;
@@ -267,7 +264,7 @@ pub(crate) struct AppPacks {
 struct Lookup {
     /// The checkout's folder the key was made in.
     root: PathBuf,
-    /// The identities of the folders on the way to the keyed inputs.
+    /// The folders on the way to the keyed inputs and codegen's.
     folders: learned::Folders,
     /// The kept tree's listed installed files, hashed just before the build.
     rewritten: learned::Rewritten,
@@ -309,17 +306,6 @@ impl AppPacks {
         let dest = into.join(&pack.app);
         self.store.materialize(&pack.entries, &dest)?;
         Ok(dest)
-    }
-
-    /// Evicts packs by last hit, oldest first, until the store is within `max_bytes`, then the blobs no pack names;
-    /// never anything a record or a hit in flight could hold (`store/reap.rs`).
-    pub(crate) fn reap(&self, max_bytes: u64) -> io::Result<Reaped> {
-        // The layout before versions, which no binary of a layout reads: a one-time miss for whoever used it.
-        for old in OLD_LAYOUT {
-            let _ = std::fs::remove_dir_all(self.shared.join(old));
-        }
-        self.store
-            .reap(max_bytes, SystemTime::now(), store::REAP_GRACE)
     }
 
     /// What a lookup of `key` in this process took, if one did.
@@ -385,13 +371,14 @@ pub fn fuzz_parsers(data: &[u8]) -> bool {
     let Some((&which, bytes)) = data.split_first() else {
         return false;
     };
-    match which % 7 {
+    match which % 8 {
         0 => manifest::parse_index(bytes).is_ok(),
         1 => manifest::parse_listing(bytes).is_ok(),
         2 => Record::parse(bytes, &"0".repeat(64)).is_some(),
         3 => store::parse_inputs(bytes).is_some(),
         4 => learned::fuzz_database(bytes),
         5 => learned::parse_pack_list(bytes).is_some(),
-        _ => recipe_rn::fuzz(bytes),
+        6 => recipe_rn::fuzz(bytes),
+        _ => manifest::fuzz_compile_record(bytes),
     }
 }

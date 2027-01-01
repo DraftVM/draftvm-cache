@@ -3,7 +3,7 @@
 //! last. With `--device` the app pack is looked up first: a hit installs and launches the stored app and runs no
 //! xcodebuild.
 
-use crate::apppack::checks::{string_at, PLUTIL};
+use crate::apppack::checks::PLUTIL;
 use crate::apppack::device::simctl::{Limits, Simctl, Udid, SIMCTL};
 use crate::apppack::flight::PACK_WAIT;
 use crate::build::child::BUILD;
@@ -11,16 +11,19 @@ use crate::build::pack::{pack_line, run_packed, Tools, Wanted};
 use crate::build::TREE_WAIT;
 use crate::build::{result_line, times, BuildRequest, Container};
 use crate::buildcache::{
-    app_key, check_xcode_build, overriding_default, socket_for, this_uid, BuildCache, CacheWanted,
-    DEFAULTS_BIN, ENV_XCCONFIG,
+    app_key, overriding_default, socket_for, this_uid, BuildCache, CacheWanted, DEFAULTS_BIN,
+    ENV_XCCONFIG,
 };
 use crate::cli::Program;
 use crate::client::built;
 use std::error::Error;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+mod xcode;
+use xcode::this_xcode;
 
 const USAGE: &str = "build (--project | --workspace) <path> --scheme <s> [--configuration Debug] [--destination 'generic/platform=iOS Simulator'] [--lane <name>] [--app <key>] [--cache off] [--device <udid> [--device-set <dir>] [--build always]] [--root ~/.draftvm/cache] [--socket ~/.draftvm/cas-<build>.sock] [--json] [-- <xcodebuild args...>]";
 
@@ -37,8 +40,9 @@ struct Args {
     device_set: Option<PathBuf>,
     /// `--build always`: no lookup, and the build's product replaces the held pack.
     always: bool,
-    /// `--fill`, which only the fill behind a served pack is given (`fill_behind.rs`): the fill's own run.
-    fill: bool,
+    /// `--fill`, which only the fill behind a served pack is given (`fill_behind.rs`): the fill's own run, and the
+    /// digest of that pack's native inputs.
+    fill: Option<String>,
 }
 
 /// `build`'s flags; `fill_behind`'s tests read its `--fill` refusals.
@@ -80,9 +84,12 @@ fn parse(p: &Program, all: &[String]) -> Result<Args, String> {
         Some(x) => return Err(format!("--build takes only always, not {x}\n{usage}")),
     };
     let device_set = get("--device-set").map(PathBuf::from);
-    let fill = a.iter().any(|x| x == super::fill_behind::FILL);
-    if fill && device.is_some() {
-        return Err(format!("--fill takes no --device\n{usage}"));
+    let fill = get(super::fill_behind::FILL);
+    let filling = a.iter().any(|x| x == super::fill_behind::FILL);
+    if filling && (fill.is_none() || device.is_some()) {
+        return Err(format!(
+            "--fill takes a pack's native inputs and no --device\n{usage}"
+        ));
     }
     if device.is_none() && (always || device_set.is_some()) {
         return Err(format!(
@@ -102,46 +109,6 @@ fn parse(p: &Program, all: &[String]) -> Result<Args, String> {
     })
 }
 
-/// The `Build version` line of `xcodebuild -version`: `27B52`.
-fn xcode_build(version: &str) -> Result<String, String> {
-    let xb = version
-        .lines()
-        .find_map(|l| l.strip_prefix("Build version "))
-        .map(|b| b.trim().to_string())
-        .ok_or("xcodebuild -version printed no Build version")?;
-    check_xcode_build(&xb)?;
-    Ok(xb)
-}
-
-/// The Xcode build of `developer_dir`: its bundle's `ProductBuildVersion`, which `xcodebuild -version` prints as its
-/// `Build version`, read from `version.plist` via `checks::string_at` (in-process CoreFoundation on macOS, `plutil`
-/// elsewhere) where `xcodebuild -version` takes 73 ms of every build. `version` runs the tool, and only for a folder
-/// that is no Xcode bundle's (`<x>.app` or its `Contents/Developer`), whose plist does not read, or whose value does
-/// not pass `check_xcode_build`.
-fn xcode_build_of(
-    developer_dir: &Path,
-    plutil: &Path,
-    version: impl FnOnce() -> io::Result<String>,
-) -> Result<String, Box<dyn Error>> {
-    let app = match developer_dir.extension() {
-        Some(ext) if ext == "app" => Some(developer_dir),
-        _ if developer_dir.ends_with("Contents/Developer") => developer_dir
-            .parent()
-            .and_then(Path::parent)
-            .filter(|app| app.extension().is_some_and(|ext| ext == "app")),
-        _ => None,
-    };
-    let plist = app.map(|app| app.join("Contents/version.plist"));
-    let read = plist.and_then(|plist| {
-        let xb = string_at(plutil, &plist, "ProductBuildVersion").ok()?;
-        check_xcode_build(&xb).is_ok().then_some(xb)
-    });
-    match read {
-        Some(xb) => Ok(xb),
-        None => Ok(xcode_build(&version()?)?),
-    }
-}
-
 /// True when the build passed.
 pub(super) fn main(p: &Program, all: &[String]) -> Result<bool, Box<dyn Error>> {
     let home = super::args::home()?;
@@ -154,10 +121,7 @@ pub(super) fn main(p: &Program, all: &[String]) -> Result<bool, Box<dyn Error>> 
     a.req.default_xcconfig = overriding_default(&defaults_bin(), uid)?;
     let developer_dir = std::env::var("DEVELOPER_DIR")
         .map_err(|_| "DEVELOPER_DIR is unset: run export DEVELOPER_DIR=$(xcode-select -p)")?;
-    let xcode_build = xcode_build_of(Path::new(&developer_dir), Path::new(PLUTIL), || {
-        let version = crate::one_spawn::output(Command::new("xcodebuild").arg("-version"))?;
-        Ok(String::from_utf8_lossy(&version.stdout).into_owned())
-    })?;
+    let xcode_build = this_xcode(Path::new(&developer_dir))?;
     let lane = super::args::lane(a.lane)?;
     let path = match &a.req.container {
         Container::Project(p) | Container::Workspace(p) => p.clone(),
@@ -194,7 +158,7 @@ pub(super) fn main(p: &Program, all: &[String]) -> Result<bool, Box<dyn Error>> 
         uid,
         developer_dir: developer_dir.into(),
         xcode_build,
-        envfile: p.envfile_path(),
+        envfile: p.envfile_path().map(Into::into),
         checkout,
     };
     let passed = tokio::runtime::Builder::new_current_thread()
@@ -202,10 +166,9 @@ pub(super) fn main(p: &Program, all: &[String]) -> Result<bool, Box<dyn Error>> 
         .build()?
         .block_on(async {
             let env = cache.prepare(&app, a.req.cache).await?;
-            if a.fill {
-                return Ok(
-                    super::fill_behind::run(Path::new("xcodebuild"), &a.req, &env, &cache).await?,
-                );
+            if let Some(native) = &a.fill {
+                let tool = Path::new("xcodebuild");
+                return Ok(super::fill_behind::run(tool, &a.req, (&env, native), &cache).await?);
             }
             let tools = Tools {
                 xcodebuild: Path::new("xcodebuild"),
@@ -218,15 +181,20 @@ pub(super) fn main(p: &Program, all: &[String]) -> Result<bool, Box<dyn Error>> 
             };
             let wanted = wanted(a.device, a.always);
             let r = run_packed(&tools, &a.req, &app, &env, &cache, &wanted, true).await?;
+            let fill = super::fill_behind::start(&r, (&a.req, &app), &env, &cache);
             if a.json {
-                println!("{}", r.to_json());
+                println!("{}", super::fill_behind::to_json(&r, fill.as_ref()));
             }
             let now = SystemTime::now().duration_since(UNIX_EPOCH);
             println!(
                 "{}",
                 pack_line(&r.pack, now.map_or(0, |d| d.as_millis() as u64))
             );
-            super::fill_behind::after(&r, (&a.req, &app), &env, &cache, &mut io::stderr());
+            if let Some(fill) = &fill {
+                // A reader gone after the `pack:` line fails this write, which is no failure of the hit (EPIPE, never a
+                // panic).
+                let _ = writeln!(io::stderr(), "{}", fill.line());
+            }
             if let Some(build) = &r.build {
                 println!("{}", result_line(build, &times(&env.derived_data)));
             }
@@ -255,6 +223,8 @@ fn wanted(device: Option<Udid>, always: bool) -> Wanted {
         join: PACK_WAIT,
         environment: std::env::vars_os().collect(),
         tree_wait: TREE_WAIT,
+        // None: nothing of this tool removes another user's file, so a wait would only delay the refusal.
+        envfile_wait: Duration::ZERO,
     }
 }
 

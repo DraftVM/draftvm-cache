@@ -6,7 +6,11 @@
 use super::super::fill::{fill, Filled};
 use super::*;
 use crate::build::{kept_tree_is_empty, tree};
+use std::path::PathBuf;
 use std::time::Duration;
+
+/// The pack a fill of an empty tree is behind: which one it is changes nothing there.
+const KEY: &str = "k";
 
 /// `fill` of lane `lane`'s kept tree, uncached as the rig's builds run, to its end.
 fn filled(rig: &Rig, lane: &str) -> Filled {
@@ -22,7 +26,13 @@ fn filled_in(rig: &Rig, cache: &BuildCache, env: Env) -> Filled {
         .enable_all()
         .build()
         .unwrap()
-        .block_on(fill(&xcodebuild, &rig.request("Debug", &[]), &env, cache))
+        .block_on(fill(
+            &xcodebuild,
+            &rig.request("Debug", &[]),
+            (&env, KEY),
+            cache,
+            std::future::ready(()),
+        ))
         .unwrap()
 }
 
@@ -86,6 +96,20 @@ fn a_fill_that_finds_the_tree_held_runs_no_xcodebuild() {
     drop(tree_held);
     assert_eq!(rig.xcodebuilds(), 0);
     assert_eq!(times::last_build(&derived), None);
+}
+
+/// A fill of a tree a killed build left empties it first, as a build does, and its log says so.
+#[test]
+fn a_fill_of_a_killed_builds_tree_starts_without_it() {
+    let rig = Rig::new("bp-fill-cut");
+    let derived = rig.cache("b").env("app", None).derived_data;
+    fs::create_dir_all(&derived).unwrap();
+    fs::write(derived.join("half-written"), "").unwrap();
+    let mark = PathBuf::from(format!("{}.building", derived.display()));
+    fs::write(&mark, "").unwrap();
+    assert!(matches!(filled(&rig, "b"), Filled::Built(_)));
+    assert!(!derived.join("half-written").exists() && !mark.exists());
+    assert!(rig.log("b").contains("the last build here was killed"));
 }
 
 /// A fill into a tree in which a stopped build's compiler still writes runs no xcodebuild: it never waits, and the
@@ -182,8 +206,8 @@ fn the_fill_holds_its_tree_through_its_build_and_hands_xcodebuild_the_lock() {
     assert!(!tree::held(&derived), "the tree still held after the fill");
 }
 
-/// Actions that do not leave the kept tree built (`clean`, `build clean`) never start or run a fill behind a hit, and
-/// never record `last_build` or `draftvm-built`.
+/// Actions that do not leave the kept tree built (`clean`, `build clean`), and `clean build`, whose next build would empty a filled one, never start or run a fill behind a hit,
+/// and never record `last_build` or `draftvm-built`.
 #[test]
 fn a_clean_action_starts_and_runs_no_fill() {
     let rig = Rig::new("bp-fill-clean");
@@ -195,13 +219,25 @@ fn a_clean_action_starts_and_runs_no_fill() {
         .enable_all()
         .build()
         .unwrap();
-    for actions in [&["clean"][..], &["build", "clean"][..]] {
+    for actions in [
+        &["clean"][..],
+        &["build", "clean"][..],
+        &["clean", "build"][..],
+    ] {
         let req = rig.request("Debug", actions);
         assert!(
-            !super::super::fill::fills(&req, &env),
+            super::super::fill::fills(&req, &env, KEY).is_none(),
             "fills() allowed {actions:?}"
         );
-        let res = rt.block_on(fill(&xcodebuild, &req, &env, &cache)).unwrap();
+        let res = rt
+            .block_on(fill(
+                &xcodebuild,
+                &req,
+                (&env, KEY),
+                &cache,
+                std::future::ready(()),
+            ))
+            .unwrap();
         assert!(
             matches!(res, Filled::Skipped(ref why) if why.contains("do not build")),
             "{actions:?}: {res:?}"

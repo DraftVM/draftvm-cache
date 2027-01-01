@@ -63,6 +63,9 @@ async fn a_trailing_option_that_is_not_a_flag_refuses_the_build_before_xcodebuil
             let want = format!("draftvm: {last} ends your arguments, actions aside");
             assert!(log.starts_with(&want), "{log}");
             assert_eq!(log.lines().count(), 1, "{log}");
+            // What a script can leave at the log's name: the next refusal is still said.
+            fs::remove_file(&res.log).unwrap();
+            fs::create_dir(&res.log).unwrap();
         }
     }
     let env = r.env(true);

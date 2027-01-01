@@ -24,7 +24,7 @@ fn lane(lane: &str) -> BuildCache {
         developer_dir: "/Applications/Xcode-27.2.0.app/Contents/Developer".into(),
         socket: SOCKET.into(),
         xcode_build: "27B52".into(),
-        envfile: Some(Path::new(ROOT).join("envfile")),
+        envfile: Some(Path::new(ROOT).join("envfile").into()),
         checkout: None,
     }
 }
@@ -41,7 +41,6 @@ fn the_env_digest_is_the_templated_table_and_the_same_for_every_lane() {
         ns.env_digest,
         "5002c7e4585a29f5c086625b2f3f21002a4de84099eac77d4d83566e7a7a63b1"
     );
-    // another lane and another home: the same digest
     let other = BuildCache {
         home: "/Users/someone-else".into(),
         ..lane("dv-p07")
@@ -105,7 +104,7 @@ fn a_swift_before_6_4_leaves_its_sources_unmapped_and_nothing_else() {
         socket: socket_for(Path::new("/run/dvc"), "17F113"),
         ..lane("dv-p01")
     };
-    let rows = |c: &BuildCache| c.settings(Path::new(ROOT), Some(&c.socket), MapPaths::Template);
+    let rows = |c: &BuildCache| c.settings(Some(&c.socket), MapPaths::Template);
     let cell = |want: &str| ("SWIFT_ENABLE_PREFIX_MAPPING".to_string(), want.to_string());
     assert!(rows(&new).contains(&cell("YES")));
     let flipped = |c: &BuildCache| -> Vec<(String, String)> {
@@ -119,12 +118,12 @@ fn a_swift_before_6_4_leaves_its_sources_unmapped_and_nothing_else() {
     assert_eq!(digest, new.digest(flipped(&new)));
     assert_ne!(digest, new.namespace(APP).env_digest);
     // clang's sources are mapped on that Xcode too, its package folder among them
-    let packages = format!("/R/derived/dv-p01/{APP}/17F113/SourcePackages=/^packages");
-    let env = old.env(APP, Some(&old.socket));
-    assert!(env
+    let old_env = old.env(APP, Some(&old.socket));
+    let want_pkg = format!("/R/derived/dv-p01/{APP}/17F113/SourcePackages=/^packages");
+    assert!(old_env
         .settings
         .iter()
-        .any(|(k, v)| k == "CLANG_OTHER_PREFIX_MAPPINGS" && v.contains(&packages)));
+        .any(|(k, v)| k == "CLANG_OTHER_PREFIX_MAPPINGS" && v.contains(&want_pkg)));
 }
 
 /// A default changes no key, so it enters no digest: the table's digest is the same with its default row, without it
@@ -132,7 +131,7 @@ fn a_swift_before_6_4_leaves_its_sources_unmapped_and_nothing_else() {
 #[test]
 fn a_default_enters_no_digest() {
     let c = lane("dv-p01");
-    let rows = c.settings(Path::new(ROOT), Some(Path::new(SOCKET)), MapPaths::Template);
+    let rows = c.settings(Some(Path::new(SOCKET)), MapPaths::Template);
     let row = |k: &str, v: &str| (k.to_string(), v.to_string());
     let digest = c.digest(rows.clone());
     assert_eq!(digest, c.namespace(APP).env_digest);
@@ -234,11 +233,11 @@ async fn prepare_runs_a_bad_app_uncached_in_a_folder_of_its_own() {
     );
     // a bad key's text reaches no map: the package folder's map names the folder of its hash
     let direct = c.env("My App/x", Some(Path::new(SOCKET)));
-    let packages = format!(
+    let want_pkg = format!(
         "{}/SourcePackages=/^packages",
         direct.derived_data.display()
     );
     assert!(direct.settings.iter().any(|(k, v)| {
-        k == "SWIFT_OTHER_PREFIX_MAPPINGS" && !v.contains("My App/x") && v.contains(&packages)
+        k == "SWIFT_OTHER_PREFIX_MAPPINGS" && !v.contains("My App/x") && v.contains(&want_pkg)
     }));
 }

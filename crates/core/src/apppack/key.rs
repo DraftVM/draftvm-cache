@@ -25,17 +25,25 @@ const CONFIG_MAX: u64 = 64 << 20;
 
 /// An app pack key, 64 hex digits: the same key means the same product.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PackKey(String);
+pub(crate) struct PackKey {
+    hex: String,
+    /// The digest of the native inputs in it: one for every device, scheme and argument the same inputs are built with.
+    native: String,
+}
 
 impl PackKey {
     pub(crate) fn as_str(&self) -> &str {
-        &self.0
+        &self.hex
+    }
+
+    pub(crate) fn native(&self) -> &str {
+        &self.native
     }
 }
 
 impl fmt::Display for PackKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.hex)
     }
 }
 
@@ -90,9 +98,10 @@ const ENVFILE: &str = "ENVFILE";
 
 fn key_of(req: &Request, recipe: Recipe, inputs: Vec<Row>, env: &BTreeSet<String>) -> Keyed {
     let target = target_digest(req, env);
-    let key = fields(&[VERSION, &target, recipe.as_str(), &digest(&inputs)]);
+    let native = digest(&inputs);
+    let hex = fields(&[VERSION, &target, recipe.as_str(), &native]);
     Keyed {
-        key: PackKey(key),
+        key: PackKey { hex, native },
         target,
         recipe,
         inputs,

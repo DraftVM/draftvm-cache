@@ -1,60 +1,146 @@
-//! react-native-config's `/tmp/envfile`, which names the env file its build reads. The user's own is an ordinary part
-//! of such a build: the build runs, and app reuse is off for it, since the file is no part of an app's key (`present`).
-//! Anything else at the path, another user's file, a link or a folder, refuses the build, as it starts and again after
-//! xcodebuild exits: `/tmp` is every user's, and that file would choose this build's environment. One written and
-//! removed within a build is not seen.
+//! react-native-config's `/tmp/envfile`. Its Ruby, which runs inside a React Native app's native build, reads the
+//! env file this file names before `ENVFILE` (`lugg/react-native-config` f29d1e70, `ios/ReactNativeConfig/ReadDotEnv.rb`
+//! 29 to 31), and an app's scheme may write it in a pre-action, as the library's older instructions had it. Every
+//! user can write `/private/tmp`, so one user could choose which `.env.*` another user's build reads.
+//!
+//! So whose file it is decides: the build user's own is that app's business and the build runs, its product
+//! never kept as an app pack, since no key holds what the file chose; anyone else's refuses the build, after the wait
+//! its caller gives it (`wait`; the `build` verb gives none). xcodebuild runs under a `Watch`, not between two looks: another user's file can come and go
+//! within this build. One written and removed between two looks is not seen.
 
+use std::fs;
 use std::io;
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 /// Where react-native-config looks, at its canonical path.
 pub const ENVFILE: &str = "/private/tmp/envfile";
 
-/// Whether something is at `path`, or may be (it cannot be checked): no app is then served or stored.
-pub(super) fn present(path: &Path) -> bool {
-    !matches!(path.symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound)
+/// How often the path is looked at, waiting or building. One `lstat`; the file another build's pre-action writes
+/// stays for that build's whole xcodebuild.
+const LOOK: Duration = Duration::from_millis(100);
+
+/// The path a build looks at.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Place {
+    pub(crate) path: PathBuf,
 }
 
-/// Refuses while anything but a plain file of `uid`'s is at `path`, a link to nothing or a folder included, since its
-/// owner can make it a file at any time, and while it cannot be checked, since a check whose input is unreadable
-/// fails; the error is the refused build's `draftvm:` line.
-// Such a build is refused, React Native or not, by design: telling a React Native build apart is the fragile part,
-// which a brownfield app would slip past.
-pub(super) fn check(path: &Path, uid: u32) -> Result<(), String> {
-    refusal(path, uid, false)
+impl From<PathBuf> for Place {
+    fn from(path: PathBuf) -> Place {
+        Place { path }
+    }
 }
 
-/// `check` after xcodebuild exits, the start's having passed: another's file at `path` now appeared during the build
-/// and may have chosen its env file, so the build is no pass; the error is the log's last line.
-pub(super) fn during(path: &Path, uid: u32) -> Result<(), String> {
-    refusal(path, uid, true)
+impl Place {
+    /// What is not this build's own user's.
+    fn anothers(&self, m: &fs::Metadata, uid: u32) -> Option<&'static str> {
+        (m.uid() != uid).then_some("another user's")
+    }
 }
 
-/// The one reading and the one sentence of both checks, `after` the build or before it.
-fn refusal(path: &Path, uid: u32, after: bool) -> Result<(), String> {
-    let (seen, verdict) = if after {
-        (
-            "appeared during the build",
-            "may have read another user's env file and is no pass",
-        )
+/// What a build may run beside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Seen {
+    Nothing,
+    /// The build user's own file: a regular one nobody else may write, under this one name.
+    Own,
+}
+
+/// What is at `at` for a build of `uid`, never following a link; the error is what the refusal says of it. A path that
+/// cannot be read is one, since a check whose input is unreadable fails.
+fn look(at: &Place, uid: u32) -> Result<Seen, String> {
+    let path = &at.path;
+    let m = match path.symlink_metadata() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Seen::Nothing),
+        Err(e) => return Err(format!("{} cannot be checked ({e})", path.display())),
+        Ok(m) => m,
+    };
+    let is = if let Some(is) = at.anothers(&m, uid) {
+        is
+    } else if !m.is_file() {
+        "no regular file"
+    } else if m.mode() & 0o022 != 0 {
+        "writable by other users"
+    } else if m.nlink() != 1 {
+        "a file with a second name, which any user can give it"
     } else {
-        ("exists", "is refused")
+        return Ok(Seen::Own);
     };
-    let found = match path.symlink_metadata() {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Ok(m) if m.is_file() && m.uid() == uid => return Ok(()),
-        Ok(m) => format!("{} {seen}, owned by uid {}", path.display(), m.uid()),
-        Err(e) => format!(
-            "{} cannot be checked{} ({e})",
-            path.display(),
-            if after { " after the build" } else { "" }
+    Err(format!("{} is {is} (uid {})", path.display(), m.uid()))
+}
+
+/// The refused build's `draftvm:` line, `during` xcodebuild or before it.
+fn refusal(found: &str, during: bool) -> String {
+    let (when, verdict) = match during {
+        true => (
+            " during the build",
+            "may have read another user's env file and is no pass",
         ),
+        false => ("", "is refused"),
     };
-    Err(format!(
-        "{found}: react-native-config reads the env file it names before ENVFILE, and it is no plain file of yours, \
-         so the build {verdict}, off (envfile_refused), a build without react-native-config too; \
-         its owner deletes it (`ls -l` names the owner); a build \
-         names its env file with ENVFILE"
+    format!(
+        "{found}{when}: react-native-config reads the env file it names before ENVFILE, so this build {verdict}, off \
+         (envfile_refused); build again once it is gone: another user's is its owner's to remove, \
+         your own you delete; a build that names its env file with ENVFILE writes none"
+    )
+}
+
+/// Whether a build of `uid` may start.
+pub(super) fn check(at: &Place, uid: u32) -> Result<Seen, String> {
+    look(at, uid).map_err(|found| refusal(&found, false))
+}
+
+/// Waits up to `limit` for a file that refuses the build to go, and answers the log's line when it waited. `check`
+/// refuses the build after it when the file stayed.
+pub(super) async fn wait(at: &Place, uid: u32, limit: Duration) -> Option<String> {
+    let anothers = || at.anothers(&at.path.symlink_metadata().ok()?, uid);
+    let is = anothers()?;
+    let since = Instant::now();
+    while since.elapsed() < limit && anothers().is_some() {
+        tokio::time::sleep(LOOK.min(limit)).await;
+    }
+    let waited = since.elapsed().as_secs_f64();
+    Some(format!(
+        "{} was {is}: waited {waited:.1} s for it to go",
+        at.path.display()
     ))
+}
+
+/// The path watched while xcodebuild runs.
+pub(super) struct Watch {
+    end: Sender<()>,
+    looks: JoinHandle<Result<Seen, String>>,
+}
+
+impl Watch {
+    pub(super) fn start(at: Place, uid: u32) -> io::Result<Watch> {
+        let (end, ended) = channel();
+        let looks = std::thread::Builder::new()
+            .name("envfile".into())
+            .spawn(move || {
+                let mut seen = Seen::Nothing;
+                loop {
+                    let last = ended.recv_timeout(LOOK) != Err(RecvTimeoutError::Timeout);
+                    if look(&at, uid)? == Seen::Own {
+                        seen = Seen::Own;
+                    }
+                    if last {
+                        return Ok(seen);
+                    }
+                }
+            })?;
+        Ok(Watch { end, looks })
+    }
+
+    /// The last look, and what all of them saw; the error is the log's last line.
+    pub(super) fn end(self) -> Result<Seen, String> {
+        drop(self.end);
+        let seen = self.looks.join();
+        seen.unwrap_or_else(|_| Err("the envfile watch failed".into()))
+            .map_err(|found| refusal(&found, true))
+    }
 }

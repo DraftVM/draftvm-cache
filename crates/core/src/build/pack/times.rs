@@ -4,7 +4,7 @@
 //! (whether a passing build left the tree built, removed on `clean` and on any wipe of the tree).
 
 use crate::build::BuildResult;
-use crate::buildcache::{AgentArgs, Status};
+use crate::buildcache::{AgentArgs, Reason, Status};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,7 +17,8 @@ const LAST_BUILD: &str = "draftvm-last-build";
 const LAST_EDIT: &str = "draftvm-last-edit";
 const BUILT: &str = "draftvm-built";
 
-fn beside(derived_data: &Path, name: &str) -> PathBuf {
+/// `<name>-<xcode build>` beside the kept tree.
+pub(super) fn beside(derived_data: &Path, name: &str) -> PathBuf {
     let xcode_build = derived_data.file_name().unwrap_or_default();
     derived_data
         .parent()
@@ -88,9 +89,28 @@ pub(super) fn prepare(derived_data: &Path, agent: Option<&AgentArgs>) -> Prepare
 }
 
 impl Prepared {
-    pub(super) fn keep(self, derived_data: &Path, build: &BuildResult) {
+    /// Keeps `build`'s time as its kind asks; true when it left the tree built. `so_far`, the time since the whole call
+    /// began, gives our own part before xcodebuild when `xcodebuild` ran and was not refused on `/private/tmp/envfile`
+    /// (leaving pre-build refusals single-line and mid-build `envfile_refused` last), in the
+    /// build's log alone as `keep.rs`' line for the part after it.
+    pub(super) fn keep(self, derived_data: &Path, build: &BuildResult, so_far: Duration) -> bool {
+        if build.ran
+            && !matches!(
+                build.cache.status,
+                Status::Off {
+                    reason: Reason::EnvfileRefused
+                }
+            )
+        {
+            let timed = format!(
+                "before xcodebuild: {:.2} s of our own (the pack's lookup, the waits for the kept tree and the key)",
+                (so_far.as_secs_f64() - build.seconds).max(0.0)
+            );
+            // A line that cannot be written is lost; the result stands.
+            let _ = crate::build::log::note(&build.log, &timed);
+        }
         match self {
-            Prepared::Skip => {}
+            Prepared::Skip => return false,
             Prepared::Whole => keep_build(derived_data, build),
             Prepared::Incremental => {
                 keep_build(derived_data, build);
@@ -99,6 +119,7 @@ impl Prepared {
                 }
             }
         }
+        build.ok
     }
 }
 
@@ -111,7 +132,8 @@ fn mark_built(derived_data: &Path) {
     write_atomic(&derived_data.join(BUILT), "1\n");
 }
 
-/// Records a whole build (such as a fill) that leaves the tree built, without quoting it as an edit.
+/// Records a build such as a fill, whole or of a difference: it leaves the tree built, and is never quoted as an
+/// edit.
 pub(super) fn keep_build(derived_data: &Path, build: &BuildResult) {
     if build.ok {
         keep_last_build(derived_data, build.seconds);
