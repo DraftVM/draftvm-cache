@@ -13,4 +13,4 @@ To check a downloaded archive against the build that made it:
 gh attestation verify draftvm-cache-0.2.0-aarch64-apple-darwin.tar.gz --repo DraftVM/draftvm-cache
 ```
 
-A tag is refused unless it is `v<Cargo.toml's version>`, with `-<letters, digits, dots, hyphens>` after it for a prerelease, and unless its commit is on `main`. A published tag is never moved: a mistake gets the next version.
+A tag is refused unless it is `v<Cargo.toml's version>`, with `-<letters, digits, dots, hyphens>` after it for a prerelease, and unless its commit is on `main`. Those checks are steps of the workflow in the tagged commit, so they catch a mistaken tag, not a hostile one: what stops that is the required reviewer on the `release` environment and the ruleset that lets only maintainers create `v*` tags, both set in the repository's settings before the first tag. A published tag is never moved: a mistake gets the next version.

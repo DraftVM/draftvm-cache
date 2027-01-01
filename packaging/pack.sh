@@ -7,7 +7,7 @@ version=$1 cargo=$2 target=$3 licences=$4
 name=draftvm-cache-$version-$target
 rm -rf "dist/$name" && mkdir -p "dist/$name"
 cp "target/$target/release/draftvm-cache" LICENSE README.md "dist/$name/"
-cp "$licences" "dist/$name/THIRD-PARTY-LICENSES"
+cp "$licences" "dist/$name/LICENSE-THIRD-PARTY"
 tar -C dist -czf "dist/$name.tar.gz" "$name" && rm -rf "dist/$name"
 t=$(mktemp -d) && trap 'rm -rf "$t"' EXIT
 tar -C "$t" -xzf "dist/$name.tar.gz"

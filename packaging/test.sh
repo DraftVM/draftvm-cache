@@ -37,17 +37,16 @@ for target in aarch64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linu
 done
 "$here/formula.sh" 1.2.3 "$t/sums" https://example.com/d > "$t/draftvm-cache.rb"
 ruby -c "$t/draftvm-cache.rb" >/dev/null || fail "the formula is not Ruby"
-block() { # block <system> <processor>: the formula from the system's line to the end of that processor's block
-  awk -v o="on_$1 do" -v b="on_$2 do" 'index($0, o) { sys = 1 } sys { print } sys && index($0, b) { on = 1 } on && /^ *end$/ { exit }' "$t/draftvm-cache.rb" > "$t/block"
+names() { # names <system> <processor> <target> <n>: that processor's block under that system names this archive only
+  awk -v o="on_$1 do" -v b="on_$2 do" 'index($0, o) { sys = 1 } sys && index($0, b) { on = 1; next } on && /^ *end$/ { exit } on' "$t/draftvm-cache.rb" > "$t/block"
+  [ "$(grep -cE '^ *(url|sha256) ' "$t/block")" = 2 ] &&
+    grep -q "url \"https://example.com/d/draftvm-cache-1.2.3-$3.tar.gz\"" "$t/block" &&
+    grep -q "sha256 \"$(printf '%064d' "$4")\"" "$t/block"
 }
-names() { grep -q "url \"https://example.com/d/draftvm-cache-1.2.3-$1.tar.gz\"" "$t/block" && grep -q "sha256 \"$(printf '%064d' "$2")\"" "$t/block"; }
-block macos arm
-names aarch64-apple-darwin 1 || fail "the Mac block names another archive or checksum"
-grep -q 'depends_on arch: :arm64' "$t/block" || fail "the Mac block takes an Intel Mac"
-block linux arm
-names aarch64-unknown-linux-gnu 2 || fail "the Linux arm64 block names another archive or checksum"
-block linux intel
-names x86_64-unknown-linux-gnu 3 || fail "the Linux x86-64 block names another archive or checksum"
+names macos arm aarch64-apple-darwin 1 || fail "the Mac block names another archive or checksum, or two"
+sed -n '/on_macos do/,/on_linux do/p' "$t/draftvm-cache.rb" | grep -q 'depends_on arch: :arm64' || fail "the Mac block takes an Intel Mac"
+names linux arm aarch64-unknown-linux-gnu 2 || fail "the Linux arm64 block names another archive or checksum, or two"
+names linux intel x86_64-unknown-linux-gnu 3 || fail "the Linux x86-64 block names another archive or checksum, or two"
 for target in apple-darwin aarch64-unknown-linux x86_64; do
   grep -v "$target" "$t/sums" > "$t/less"
   refused "$here/formula.sh" 1.2.3 "$t/less" https://example.com/d || fail "a formula without its $target archive"
@@ -57,33 +56,41 @@ done
 mkdir -p "$t/w/target/x/release" && cp LICENSE README.md "$t/w/" && echo notices > "$t/notices"
 printf '#!/bin/sh\necho "draftvm-cache 1.2.3"\n' > "$t/w/target/x/release/draftvm-cache" && chmod +x "$t/w/target/x/release/draftvm-cache"
 (cd "$t/w" && "$here/pack.sh" 1.2.3-rc.1 1.2.3 x "$t/notices" >/dev/null) || fail "a right archive was refused"
-tar -tzf "$t/w/dist/draftvm-cache-1.2.3-rc.1-x.tar.gz" | grep -q '^draftvm-cache-1.2.3-rc.1-x/THIRD-PARTY-LICENSES$' || fail "the archive lacks the notices"
+tar -C "$t" -xzf "$t/w/dist/draftvm-cache-1.2.3-rc.1-x.tar.gz"
+cmp -s "$t/notices" "$t/draftvm-cache-1.2.3-rc.1-x/LICENSE-THIRD-PARTY" || fail "the archive's notices are not the ones given"
+cmp -s LICENSE "$t/draftvm-cache-1.2.3-rc.1-x/LICENSE" || fail "the archive's licence is not the repository's"
 (cd "$t/w" && refused "$here/pack.sh" 1.2.4 1.2.4 x "$t/notices") || fail "an archive whose binary says another version"
 [ ! -e "$t/w/dist/draftvm-cache-1.2.4-x.tar.gz" ] || fail "a refused archive was left in dist"
 
 # sums.sh
 (cd "$t/w" && "$here/sums.sh" dist | grep -q '  draftvm-cache-1.2.3-rc.1-x.tar.gz$') || fail "SHA256SUMS names a folder or lacks the archive"
 
-# licenses.py: a linked crate with no notice of its own or of its repository, or with no licence named, is refused
+# licenses.py: what is linked gets its notice's text, and a crate with no notice or an unread licence is refused
 mkdir -p "$t/c/root" "$t/c/with" "$t/c/none" && echo MIT > "$t/c/with/LICENSE"
 meta() { # meta <licence of the crate without a file> <its repository>
+  lib='"targets": [{"kind": ["lib"]}]'
   cat <<JSON
 {"packages": [
-  {"id": "r", "name": "draftvm-cache", "version": "1", "source": null, "manifest_path": "$t/c/root/Cargo.toml", "license": "Apache-2.0"},
-  {"id": "a", "name": "with", "version": "1", "source": "s", "manifest_path": "$t/c/with/Cargo.toml", "license": "MIT", "repository": "https://example.com/one"},
-  {"id": "b", "name": "none", "version": "1", "source": "s", "manifest_path": "$t/c/none/Cargo.toml", "license": $1, "repository": "$2"},
-  {"id": "c", "name": "build-only", "version": "1", "source": "s", "manifest_path": "$t/c/none/Cargo.toml", "license": null}],
+  {"id": "r", "name": "draftvm-cache", "version": "1", "source": null, "manifest_path": "$t/c/root/Cargo.toml", "license": "Apache-2.0", $lib},
+  {"id": "a", "name": "with", "version": "1", "source": "s", "manifest_path": "$t/c/with/Cargo.toml", "license": "MIT", "repository": "https://example.com/one", $lib},
+  {"id": "b", "name": "none", "version": "1", "source": "s", "manifest_path": "$t/c/none/Cargo.toml", "license": $1, "repository": "$2", $lib},
+  {"id": "c", "name": "build-only", "version": "1", "source": "s", "manifest_path": "$t/c/none/Cargo.toml", "license": null, $lib},
+  {"id": "m", "name": "a-macro", "version": "1", "source": "s", "manifest_path": "$t/c/none/Cargo.toml", "license": null, "targets": [{"kind": ["proc-macro"]}]},
+  {"id": "d", "name": "macro-only", "version": "1", "source": "s", "manifest_path": "$t/c/none/Cargo.toml", "license": null, $lib}],
  "resolve": {"nodes": [
-  {"id": "r", "deps": [{"pkg": "a", "dep_kinds": [{"kind": null}]}, {"pkg": "b", "dep_kinds": [{"kind": null}]}, {"pkg": "c", "dep_kinds": [{"kind": "build"}]}]},
-  {"id": "a", "deps": []}, {"id": "b", "deps": []}, {"id": "c", "deps": []}]}}
+  {"id": "r", "deps": [{"pkg": "a", "dep_kinds": [{"kind": null}]}, {"pkg": "b", "dep_kinds": [{"kind": null}]},
+                       {"pkg": "c", "dep_kinds": [{"kind": "build"}]}, {"pkg": "m", "dep_kinds": [{"kind": null}]}]},
+  {"id": "a", "deps": []}, {"id": "b", "deps": []}, {"id": "c", "deps": []},
+  {"id": "m", "deps": [{"pkg": "d", "dep_kinds": [{"kind": null}]}]}, {"id": "d", "deps": []}]}}
 JSON
 }
-meta '"MIT"' https://example.com/one > "$t/meta.json"
-python3 "$here/licenses.py" x "$t/meta.json" > "$t/out" || fail "a crate that takes its repository's notice was refused"
+notices() { meta "$1" "$2" > "$t/meta.json" && python3 -I "$here/licenses.py" x "$t/meta.json" > "$t/out"; }
+notices '"MIT"' https://example.com/one || fail "a crate that takes its repository's notice was refused"
 grep -q '^none 1: MIT$' "$t/out" || fail "the notices lack a linked crate"
-if grep -q build-only "$t/out"; then fail "the notices name a build dependency"; fi
-meta '"MIT"' https://example.com/other > "$t/meta.json"
-refused python3 "$here/licenses.py" x "$t/meta.json" || fail "a linked crate with no notice"
-meta null https://example.com/one > "$t/meta.json"
-refused python3 "$here/licenses.py" x "$t/meta.json" || fail "a linked crate that names no licence"
+[ "$(grep -cx MIT "$t/out")" = 2 ] || fail "the notices lack a licence file's text"
+if grep -qE 'build-only|a-macro|macro-only' "$t/out"; then fail "the notices name a crate that is not linked"; fi
+refused notices '"MIT"' https://example.com/other || fail "a linked crate with no notice"
+refused notices '"Apache-2.0"' https://example.com/one || fail "a crate given the notice of another licence"
+refused notices '"GPL-3.0-only"' https://example.com/one || fail "a linked crate under a licence nobody has read"
+refused notices null https://example.com/one || fail "a linked crate that names no licence"
 echo "packaging: ok"

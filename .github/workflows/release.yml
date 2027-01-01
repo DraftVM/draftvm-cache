@@ -61,13 +61,13 @@ jobs:
           name: dist-${{ matrix.target }}
           path: dist/*.tar.gz
           if-no-files-found: error
-  homebrew: # Linux on arm64 has no Homebrew here: its archive is run in `build`, its formula block read in test.sh
+  homebrew:
     name: The archives install and run through Homebrew
     needs: build
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, ubuntu-22.04]
+        os: [macos-26, ubuntu-22.04, ubuntu-22.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
