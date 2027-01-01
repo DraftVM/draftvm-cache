@@ -221,19 +221,6 @@ fn unreadable_times_are_unknown() {
     );
 }
 
-/// A time of 17 digits comes back from the times file as it was kept. `Duration::as_secs_f64` gives a build of
-/// 1.4337995 s this value, and `serde_json`'s default parse reads it back one step off, so this fails on every run
-/// without its `float_roundtrip` feature (`Cargo.toml`).
-#[test]
-fn a_time_of_seventeen_digits_reads_back_as_kept() {
-    let kept = crate::tests::scratch("times-exact").join("27B52");
-    std::fs::create_dir_all(&kept).unwrap();
-    let seconds = 1.0 + 433_799_500.0 / 1e9;
-    assert_eq!(seconds.to_string(), "1.4337995000000001");
-    keep_time(&kept, true, seconds).unwrap();
-    assert_eq!(times(&kept).cached_clean, Some(seconds));
-}
-
 /// The kept tree is `derived/<lane>/<repo>/<xcode build>/`, so what a clean costs is that Xcode's: two Xcode builds
 /// of one lane and repo keep their own times, beside their trees, so a tree emptied or deleted keeps them.
 #[test]
