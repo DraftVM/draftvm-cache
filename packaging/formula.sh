@@ -21,8 +21,10 @@ class DraftvmCache < Formula
 
   on_macos do
     depends_on arch: :arm64
-    url "$base/draftvm-cache-$version-aarch64-apple-darwin.tar.gz"
-    sha256 "$mac"
+    on_arm do
+      url "$base/draftvm-cache-$version-aarch64-apple-darwin.tar.gz"
+      sha256 "$mac"
+    end
   end
 
   on_linux do

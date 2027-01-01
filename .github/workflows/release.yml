@@ -1,12 +1,22 @@
 name: release
 # A tag vX.Y.Z, or vX.Y.Z-rc.N for a prerelease, builds the archives, installs them through Homebrew, and publishes.
-# A pull request that changes the release's own files runs everything but the publish, so the steps are proven before
-# a tag needs them.
+# A pull request that changes what goes into an archive runs everything but the publish, so the steps are proven
+# before a tag needs them. RELEASING.md has the steps around it.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
   pull_request:
-    paths: [".github/workflows/release.yml", "packaging/**", "CHANGELOG.md", "Cargo.toml"]
+    paths:
+      - .github/workflows/release.yml
+      - .github/workflows/ci.yml
+      - packaging/**
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - CHANGELOG.md
+      - README.md
+      - LICENSE
 permissions:
   contents: read
 concurrency:
@@ -26,18 +36,32 @@ jobs:
           - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      TARGET: ${{ matrix.target }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
       - id: v
         run: packaging/version.sh >> "$GITHUB_OUTPUT"
-      - run: cargo build --release --locked -p draftvm-cache --target ${{ matrix.target }}
-      - run: packaging/pack.sh ${{ steps.v.outputs.version }} ${{ steps.v.outputs.cargo }} ${{ matrix.target }}
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - run: cargo build --release --locked -p draftvm-cache --target "$TARGET"
+      - name: The Linux binary asks for no newer glibc than the changelog says
+        if: runner.os == 'Linux'
+        run: |
+          need=$(objdump -T "target/$TARGET/release/draftvm-cache" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+          echo "$need"
+          [ "$(printf '%s\nGLIBC_2.34\n' "$need" | sort -V | tail -1)" = GLIBC_2.34 ]
+      - env:
+          VERSION: ${{ steps.v.outputs.version }}
+          CARGO_VERSION: ${{ steps.v.outputs.cargo }}
+        run: |
+          python3 -I packaging/licenses.py "$TARGET" > "$RUNNER_TEMP/notices"
+          packaging/pack.sh "$VERSION" "$CARGO_VERSION" "$TARGET" "$RUNNER_TEMP/notices"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-${{ matrix.target }}
           path: dist/*.tar.gz
           if-no-files-found: error
-  homebrew:
+  homebrew: # Linux on arm64 has no Homebrew here: its archive is run in `build`, its formula block read in test.sh
     name: The archives install and run through Homebrew
     needs: build
     strategy:
@@ -50,41 +74,53 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_ANALYTICS: "1"
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
       - id: v
         run: packaging/version.sh >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { pattern: dist-*, path: dist, merge-multiple: true }
-      - run: |
+      - env:
+          VERSION: ${{ steps.v.outputs.version }}
+          CARGO_VERSION: ${{ steps.v.outputs.cargo }}
+        run: |
           [ -x /home/linuxbrew/.linuxbrew/bin/brew ] && eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-          (cd dist && shasum -a 256 ./*.tar.gz | sed 's|\./||' > SHA256SUMS)
+          packaging/sums.sh dist
           brew tap-new --no-git draftvm/check
-          packaging/formula.sh ${{ steps.v.outputs.version }} dist/SHA256SUMS "file://$PWD/dist" \
+          packaging/formula.sh "$VERSION" dist/SHA256SUMS "file://$PWD/dist" \
             > "$(brew --repository draftvm/check)/Formula/draftvm-cache.rb"
+          brew style draftvm/check
           brew install draftvm/check/draftvm-cache
           brew test draftvm/check/draftvm-cache
-          test "$(draftvm-cache --version)" = "draftvm-cache ${{ steps.v.outputs.cargo }}"
+          test "$(draftvm-cache --version)" = "draftvm-cache $CARGO_VERSION"
   publish:
     if: github.event_name == 'push'
     needs: [check, build, homebrew]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
+    environment: release
     permissions:
       contents: write # the release
       id-token: write # the attestation's signature
       attestations: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - name: The tag's commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - id: v
         run: packaging/version.sh >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { pattern: dist-*, path: dist, merge-multiple: true }
-      - run: |
-          (cd dist && shasum -a 256 ./*.tar.gz | sed 's|\./||' > SHA256SUMS && cat SHA256SUMS)
-          packaging/formula.sh ${{ steps.v.outputs.version }} dist/SHA256SUMS \
+      - env:
+          VERSION: ${{ steps.v.outputs.version }}
+          CARGO_VERSION: ${{ steps.v.outputs.cargo }}
+        run: |
+          packaging/sums.sh dist
+          packaging/formula.sh "$VERSION" dist/SHA256SUMS \
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" > dist/draftvm-cache.rb
-          packaging/notes.sh ${{ steps.v.outputs.cargo }} > notes.md
-      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+          packaging/notes.sh "$CARGO_VERSION" > notes.md
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*.tar.gz
       - env:
