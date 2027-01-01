@@ -224,8 +224,18 @@ fn the_index_is_rebuilt_from_the_directory_and_twice_is_the_same() {
 }
 
 #[test]
-fn hex_is_lowercase_two_digits_a_byte() {
+fn hex_is_lowercase_two_digits_a_byte_and_reads_back() {
     assert_eq!(hex(&[0x00, 0x0f, 0xa0, 0xff]), "000fa0ff");
+    assert_eq!(files::unhex("000fa0ff"), Some(vec![0x00, 0x0f, 0xa0, 0xff]));
+    assert_eq!(
+        files::unhex("000FA0FF"),
+        None,
+        "the store writes lowercase only"
+    );
+    assert_eq!(files::unhex("abc"), None);
+    assert_eq!(files::unhex("zz"), None);
+    assert_eq!(files::unhex("+f"), None, "a sign is no digit");
+    assert_eq!(files::unhex(""), None);
 }
 
 #[test]
