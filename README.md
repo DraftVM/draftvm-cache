@@ -21,7 +21,7 @@ A fresh checkout of an app this Mac has already built once (M5 Pro, median of 4 
 
 Both get there because the finished app is reused, which needs `--device` (see [iOS](#ios)). On Android, a second clean build of a React Native app took 174 s instead of 207 s (3 runs on a shared ARM64 Linux machine, so treat it as a rough figure).
 
-**Where it doesn't help:** the very first build is slower, because it fills the cache (22.4 s instead of 13.9 s for one Swift app). A one-line Swift edit in a checkout that is already built is also a little slower than plain Xcode (4.9 s instead of 4.3 s for NetNewsWire).
+**Where it doesn't help:** the very first build is slower, because it fills the cache (22.4 s instead of 13.9 s for one Swift app). A one-line Swift edit in a checkout that is already built is also a little slower than plain Xcode (4.9 s instead of 4.3 s for NetNewsWire). And after a new lane's build of a Swift app comes whole from the cache, its first Swift edit compiles that target again, about 2 s more on IceCubesApp (4 runs); Xcode's own cache pays the same.
 
 These were measured just before this code moved to its own repository.
 

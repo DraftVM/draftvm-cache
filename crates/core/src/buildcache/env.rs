@@ -300,7 +300,7 @@ impl BuildCache {
             // compiles. Xcode expands the macros per target; the scanners sort the maps deepest first, so a checkout
             // under the home takes its own map. Xcode clones Swift packages into the build folder's `SourcePackages`,
             // and a target that reads a sibling package's headers or modules there kept the lane's path in its key:
-            // a second lane of one Swift app missed 139 of 1,108 compiles on every build.
+            // a second lane of one Swift app missed 139 of 1,108 cacheable tasks on every build (Xcode 27.2).
             let mut maps = format!(
                 "{MAP_OBJROOT} {MAP_BUILD_DIR} {}=/^home {}=/^spm {source_packages}=/^packages",
                 canonical(&self.home).display(),
