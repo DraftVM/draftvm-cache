@@ -37,6 +37,15 @@ fn a_kept_tree_under_private_is_the_builds_by_either_name() {
     ] {
         assert!(!written_by_the_build(other, tree), "{other}");
     }
+    let temporary = Path::new("/private/var/folders/x/T/cache/derived/a");
+    assert!(written_by_the_build(
+        "/var/folders/x/T/cache/derived/a/x",
+        temporary
+    ));
+    assert!(!written_by_the_build(
+        "/var/folders/x/T/cache/derived/ab/x",
+        temporary
+    ));
     let elsewhere = Path::new("/private/other/derived/a");
     assert!(!written_by_the_build("/other/derived/a/x", elsewhere));
 }

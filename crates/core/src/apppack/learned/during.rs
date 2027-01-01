@@ -6,8 +6,11 @@
 
 use super::since::changed_at;
 use super::{file_info, keep, normal, rows, Roots, BUILD_DB};
+use crate::build::unprivate;
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -125,17 +128,8 @@ pub(crate) fn written_by_the_build(path: &str, derived_data: &Path) -> bool {
     path.contains("/Build/Intermediates.noindex/")
         || path.contains("/Build/Products/")
         || Path::new(path).starts_with(derived_data)
-        || unprefixed(derived_data).is_some_and(|tree| Path::new(path).starts_with(tree))
-}
-
-/// `/private/tmp/x` as Xcode names it, `/tmp/x`: it drops `/private` where the system's own links lead back to it. None
-/// for any other path.
-fn unprefixed(path: &Path) -> Option<PathBuf> {
-    let rest = path.strip_prefix("/private").ok()?;
-    ["tmp", "var", "etc"]
-        .iter()
-        .any(|link| rest.starts_with(link))
-        .then(|| Path::new("/").join(rest))
+        || unprivate(derived_data.as_os_str().as_bytes())
+            .is_some_and(|tree| Path::new(path).starts_with(OsStr::from_bytes(tree)))
 }
 
 /// `changed_during`, with no answer past `max` rows.

@@ -46,7 +46,7 @@ const PRIVATE_LINKS: &[&[u8]] = &[b"/tmp/", b"/var/", b"/etc/"];
 
 /// Strips `/private` from `/private/{tmp,var,etc}/`, which Xcode spells without `/private` in manifests and
 /// arguments.
-pub(super) fn unprivate(path: &[u8]) -> Option<&[u8]> {
+pub(crate) fn unprivate(path: &[u8]) -> Option<&[u8]> {
     let rest = path.strip_prefix(b"/private")?;
     PRIVATE_LINKS
         .iter()
