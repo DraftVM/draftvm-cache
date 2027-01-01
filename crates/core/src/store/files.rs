@@ -15,7 +15,9 @@ pub(crate) fn hex(b: &[u8]) -> String {
 
 /// The bytes a store file name spells, or None for a name the store never writes (odd length, uppercase, not hex).
 pub(crate) fn unhex(s: &str) -> Option<Vec<u8>> {
-    if s.is_empty() || !s.len().is_multiple_of(2) || s.bytes().any(|c| c.is_ascii_uppercase()) {
+    // Each byte looked at: `from_str_radix` takes a sign, so `+f` would read as `0f`.
+    let digit = |c| matches!(c, b'0'..=b'9' | b'a'..=b'f');
+    if s.is_empty() || !s.len().is_multiple_of(2) || !s.bytes().all(digit) {
         return None;
     }
     (0..s.len())
