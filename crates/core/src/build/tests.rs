@@ -293,14 +293,6 @@ async fn a_times_file_that_cannot_be_written_never_fails_a_passing_build() {
     assert_eq!(times(&env.derived_data), Times::default());
 }
 
-/// True when the times file holds the build's time, to the nanosecond a build is timed in. Never `==`: a build of a
-/// second or more often has a time of 17 digits, which `serde_json` can read back one step off (1.5716824169999999
-/// as 1.571682417), so this test failed when a loaded machine took over a second for its build: 34 runs in 120 with
-/// the build made to take 1.4 s.
-fn kept(stored: Option<f64>, built: f64) -> bool {
-    stored.is_some_and(|s| (s - built).abs() < 1e-9)
-}
-
 #[tokio::test]
 async fn times_are_kept_for_a_build_into_an_empty_kept_tree_only() {
     let r = Rig::new("times").await;
@@ -308,10 +300,12 @@ async fn times_are_kept_for_a_build_into_an_empty_kept_tree_only() {
     r.plan(&cached, &["0 now cold cached", "0 now incremental"]);
     let first = r.run(&cached, &[]).await;
     let t = times(&cached.derived_data);
-    assert!(
-        kept(t.cached_clean, first.seconds) && t.uncached.is_none(),
-        "{t:?}, built in {}",
-        first.seconds
+    assert_eq!(
+        t,
+        Times {
+            cached_clean: Some(first.seconds),
+            uncached: None
+        }
     );
     r.run(&cached, &[]).await; // the tree holds the first build: not a clean one
     assert_eq!(times(&cached.derived_data), t);
@@ -319,17 +313,19 @@ async fn times_are_kept_for_a_build_into_an_empty_kept_tree_only() {
     let uncached = r.env(false);
     r.plan(&uncached, &["0 now cold uncached"]);
     let cold = r.run(&uncached, &[]).await;
-    let t = times(&uncached.derived_data);
-    assert!(
-        kept(t.cached_clean, first.seconds) && kept(t.uncached, cold.seconds),
-        "{t:?}, built in {} and {}",
-        first.seconds,
-        cold.seconds
+    assert_eq!(
+        times(&uncached.derived_data),
+        Times {
+            cached_clean: Some(first.seconds),
+            uncached: Some(cold.seconds)
+        }
     );
     let file = line::times_file(&cached.derived_data);
     let json: serde_json::Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
-    let names: Vec<&String> = json.as_object().unwrap().keys().collect();
-    assert_eq!(names, ["cachedCleanSeconds", "uncachedSeconds"]);
+    assert_eq!(
+        json,
+        serde_json::json!({"cachedCleanSeconds": first.seconds, "uncachedSeconds": cold.seconds})
+    );
 }
 
 /// Counted only when the agent passed the setting itself: not for a build without it, with other arguments or none,
