@@ -30,8 +30,19 @@ const MAP_BUILD_DIR: &str = "$(BUILD_DIR)=/^products";
 const CHECKOUT_TEMPLATE: &str = "<checkout>";
 /// The checkout map's right side: `<checkout>=/^checkout`.
 const TO_CHECKOUT: &str = "=/^checkout";
+/// The build folder's package checkouts as the namespace's digest names them, whichever lane and app builds.
+const SOURCE_PACKAGES_TEMPLATE: &str = "<derived>/SourcePackages";
 /// The two settings the maps are in.
 const MAP_SETTINGS: [&str; 2] = ["SWIFT_OTHER_PREFIX_MAPPINGS", "CLANG_OTHER_PREFIX_MAPPINGS"];
+
+/// The left sides of the maps that differ by build: a build's own paths, or their template forms for the namespace.
+enum MapPaths<'a> {
+    Build {
+        source_packages: &'a Path,
+        checkout: Option<&'a str>,
+    },
+    Template,
+}
 
 mod home;
 pub(crate) use home::{home_templated, HOME_TEMPLATE};
@@ -152,10 +163,18 @@ impl BuildCache {
             )],
             _ => Vec::new(),
         };
+        let source_packages = derived_data.join("SourcePackages");
         Env {
             off: None,
             notes,
-            settings: self.settings(&root, socket, checkout.ok().flatten().as_deref()),
+            settings: self.settings(
+                &root,
+                socket,
+                MapPaths::Build {
+                    source_packages: &source_packages,
+                    checkout: checkout.ok().flatten().as_deref(),
+                },
+            ),
             derived_data,
             socket: socket.map(Path::to_path_buf),
             args,
@@ -181,7 +200,7 @@ impl BuildCache {
             env_digest: self.digest(self.settings(
                 &canonical(&self.root),
                 Some(&self.socket),
-                Some(CHECKOUT_TEMPLATE),
+                MapPaths::Template,
             )),
         }
     }
@@ -255,23 +274,35 @@ impl BuildCache {
         }
     }
 
-    /// The cached table's rows; `checkout`, the left side of the checkout's map, is `checkout_map`'s for a build and
-    /// `CHECKOUT_TEMPLATE` for the namespace.
+    /// The cached table's rows; `paths` holds the left sides of the two maps that differ by build, the build's own
+    /// (`checkout_map`'s for the checkout) or the templates for the namespace.
     fn settings(
         &self,
         root: &Path,
         socket: Option<&Path>,
-        checkout: Option<&str>,
+        paths: MapPaths<'_>,
     ) -> Vec<(String, String)> {
         let mut rows: Vec<(String, String)> = Vec::new();
         if let Some(socket) = socket {
+            let (source_packages, checkout) = match paths {
+                MapPaths::Build {
+                    source_packages,
+                    checkout,
+                } => (source_packages.display().to_string(), checkout),
+                MapPaths::Template => (
+                    SOURCE_PACKAGES_TEMPLATE.to_string(),
+                    Some(CHECKOUT_TEMPLATE),
+                ),
+            };
             // OBJROOT and BUILD_DIR whole, by upstream's names (swift-build PR 1854, after Xcode 27.2): the project
             // map covers only a target's own products and temp folders, and CocoaPods builds each pod into a products
             // folder of its own, so another pod's headers kept the lane's path in 42% of a React Native app's clang
             // compiles. Xcode expands the macros per target; the scanners sort the maps deepest first, so a checkout
-            // under the home takes its own map.
+            // under the home takes its own map. Xcode clones Swift packages into the build folder's `SourcePackages`,
+            // and a target that reads a sibling package's headers or modules there kept the lane's path in its key:
+            // a second lane of one Swift app missed 139 of 1,108 compiles on every build.
             let mut maps = format!(
-                "{MAP_OBJROOT} {MAP_BUILD_DIR} {}=/^home {}=/^spm",
+                "{MAP_OBJROOT} {MAP_BUILD_DIR} {}=/^home {}=/^spm {source_packages}=/^packages",
                 canonical(&self.home).display(),
                 root.join("spm").display()
             );
