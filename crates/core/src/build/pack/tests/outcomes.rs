@@ -209,7 +209,8 @@ async fn another_users_envfile_is_waited_for_before_the_build_is_judged() {
     cache.uid += 1;
     let (req, mut wanted) = (rig.request("Debug", &[]), rig.wanted());
     fs::write(&envfile, ".env.a\n").unwrap();
-    let (_, refused) = super::super::request::admitted(&req, &cache, &wanted).await;
+    let (waited, refused) = super::super::request::admitted(&req, &cache, &wanted).await;
+    assert_eq!(waited, None, "no wait, so no line of one");
     assert_eq!(refused.unwrap_err().0, "envfile_refused");
     wanted.envfile_wait = Duration::from_secs(60);
     let gone = envfile.clone();

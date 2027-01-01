@@ -5,8 +5,8 @@
 //!
 //! So whose file it is decides: the build user's own is that app's business and the build runs, its product
 //! never kept as an app pack, since no key holds what the file chose; anyone else's refuses the build, after the wait
-//! its caller gives it (`wait`; the `build` verb gives none). xcodebuild runs under a `Watch`, not between two looks: another user's file can come and go
-//! within this build. One written and removed between two looks is not seen.
+//! its caller gives it (`wait`; the `build` verb gives none). xcodebuild runs under a `Watch`, not between two looks:
+//! another user's file can come and go within this build. One written and removed between two looks is not seen.
 
 use std::fs;
 use std::io;
@@ -94,11 +94,14 @@ pub(super) fn check(at: &Place, uid: u32) -> Result<Seen, String> {
     look(at, uid).map_err(|found| refusal(&found, false))
 }
 
-/// Waits up to `limit` for a file that refuses the build to go, and answers the log's line when it waited. `check`
-/// refuses the build after it when the file stayed.
+/// Waits up to `limit` for a file that refuses the build to go, and answers the log's line when it waited: none for a
+/// `limit` of zero, which waits for nothing. `check` refuses the build after it when the file stayed.
 pub(super) async fn wait(at: &Place, uid: u32, limit: Duration) -> Option<String> {
     let anothers = || at.anothers(&at.path.symlink_metadata().ok()?, uid);
     let is = anothers()?;
+    if limit.is_zero() {
+        return None;
+    }
     let since = Instant::now();
     while since.elapsed() < limit && anothers().is_some() {
         tokio::time::sleep(LOOK.min(limit)).await;
