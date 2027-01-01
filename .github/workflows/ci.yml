@@ -3,6 +3,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call: # the release runs these on the tag's commit before it publishes
 permissions:
   contents: read
 concurrency:
@@ -13,7 +14,8 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
@@ -21,7 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
       - run: cargo build --locked -p draftvm-cache
       - name: The Gradle cache starts, stores and serves on Linux
         run: |
@@ -37,10 +40,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
       - name: The recipe rules' reference passes its own tests and still writes the golden files
         working-directory: crates/core/testdata/apppack
         run: |
           for t in reference/*.test.py; do python3 -I "$t" > /tmp/out || { cat /tmp/out; exit 1; }; done
           python3 -I golden.py | cmp - recipe-golden.json
           python3 -I golden.py config | cmp - config-golden.json
+  packaging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: packaging/test.sh
