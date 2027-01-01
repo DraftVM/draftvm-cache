@@ -37,8 +37,10 @@ fn strings(v: &[(&str, &str)]) -> Vec<(String, String)> {
 #[test]
 fn the_env_is_the_table_in_order() {
     let e = env_for("dv-p01", Some(SOCKET));
-    let maps =
-        "$(OBJROOT)=/^intermediates $(BUILD_DIR)=/^products /Users/dv-p01=/^home /R/spm=/^spm";
+    let maps = format!(
+        "$(OBJROOT)=/^intermediates $(BUILD_DIR)=/^products /Users/dv-p01=/^home /R/spm=/^spm \
+         /R/derived/dv-p01/{REPO}/27B52/SourcePackages=/^packages"
+    );
     assert_eq!(
         e.settings,
         strings(&[
@@ -50,8 +52,8 @@ fn the_env_is_the_table_in_order() {
             ("CLANG_ENABLE_PREFIX_MAPPING", "YES"),
             ("SWIFT_ENABLE_PROJECT_PREFIX_MAPPING", "YES"),
             ("CLANG_ENABLE_PROJECT_PREFIX_MAPPING", "YES"),
-            ("SWIFT_OTHER_PREFIX_MAPPINGS", maps),
-            ("CLANG_OTHER_PREFIX_MAPPINGS", maps),
+            ("SWIFT_OTHER_PREFIX_MAPPINGS", &maps),
+            ("CLANG_OTHER_PREFIX_MAPPINGS", &maps),
             ("OTHER_SWIFT_FLAGS", "$(inherited) -driver-batch-count 8"),
             ("ONLY_ACTIVE_ARCH", "YES"),
             ("ARCHS", "arm64"),
@@ -139,14 +141,15 @@ fn the_root_and_the_home_are_canonical_in_every_path() {
         value("COMPILATION_CACHE_CAS_PATH"),
         root.join("plugin/dv-p01/27B52").display().to_string()
     );
-    assert_eq!(
-        value("SWIFT_OTHER_PREFIX_MAPPINGS"),
-        format!(
-            "$(OBJROOT)=/^intermediates $(BUILD_DIR)=/^products {}=/^home {}=/^spm",
-            home.display(),
-            root.join("spm").display()
-        )
+    let maps = format!(
+        "$(OBJROOT)=/^intermediates $(BUILD_DIR)=/^products {}=/^home {}=/^spm {}=/^packages",
+        home.display(),
+        root.join("spm").display(),
+        root.join(format!("derived/dv-p01/{REPO}/27B52/SourcePackages"))
+            .display()
     );
+    assert_eq!(value("SWIFT_OTHER_PREFIX_MAPPINGS"), maps);
+    assert_eq!(value("CLANG_OTHER_PREFIX_MAPPINGS"), maps);
     assert_eq!(
         e.derived_data,
         root.join(format!("derived/dv-p01/{REPO}/27B52"))
