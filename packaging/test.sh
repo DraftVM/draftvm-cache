@@ -91,6 +91,8 @@ grep -q '^none 1: MIT$' "$t/out" || fail "the notices lack a linked crate"
 if grep -qE 'build-only|a-macro|macro-only' "$t/out"; then fail "the notices name a crate that is not linked"; fi
 refused notices '"MIT"' https://example.com/other || fail "a linked crate with no notice"
 refused notices '"Apache-2.0"' https://example.com/one || fail "a crate given the notice of another licence"
-refused notices '"GPL-3.0-only"' https://example.com/one || fail "a linked crate under a licence nobody has read"
-refused notices null https://example.com/one || fail "a linked crate that names no licence"
+echo terms > "$t/c/none/COPYING" # a file of its own, so only the list of licences read can refuse it
+notices '"MIT"' https://example.com/other || fail "a crate with its own notice was refused"
+refused notices '"GPL-3.0-only"' https://example.com/other || fail "a linked crate under a licence nobody has read"
+refused notices null https://example.com/other || fail "a linked crate that names no licence"
 echo "packaging: ok"
