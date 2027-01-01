@@ -59,11 +59,15 @@ pub(crate) fn checkout_templated(settings: &[(String, String)]) -> Vec<(String, 
 
 /// The settings a build carries with caching on or off, the build's own: the agent's is removed and named in
 /// `overridden`. In the digest: `ARCHS` and `ONLY_ACTIVE_ARCH` pick the architecture, which is in every key.
+/// `CODE_SIGN_IDENTITY=-` signs ad hoc, which asks for no certificate, profile or account. Whether a target is signed is
+/// the project's own `CODE_SIGNING_ALLOWED`, as in plain Xcode: with it off, an app is built without its entitlements,
+/// so its app groups and its keychain groups are not there (measured on Xcode 27.3: six projects, each signed in its
+/// own way, come out as plain Xcode's app with this row; with `CODE_SIGNING_ALLOWED=YES` two do not).
 pub(crate) const ALWAYS: [(&str, &str); 4] = [
     ("ONLY_ACTIVE_ARCH", "YES"),
     ("ARCHS", "arm64"),
     ("COMPILER_INDEX_STORE_ENABLE", "NO"),
-    ("CODE_SIGNING_ALLOWED", "NO"),
+    ("CODE_SIGN_IDENTITY", "-"),
 ];
 
 /// The settings a build carries with caching on or off unless the agent's own arguments set them, the agent's value

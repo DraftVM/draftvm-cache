@@ -56,7 +56,7 @@ fn the_env_is_the_table_in_order() {
             ("ONLY_ACTIVE_ARCH", "YES"),
             ("ARCHS", "arm64"),
             ("COMPILER_INDEX_STORE_ENABLE", "NO"),
-            ("CODE_SIGNING_ALLOWED", "NO"),
+            ("CODE_SIGN_IDENTITY", "-"),
             ("DEBUG_INFORMATION_FORMAT", "dwarf"),
             ("MODULE_CACHE_DIR", "/R/modules/dv-p01/27B52"),
         ])
@@ -94,7 +94,7 @@ fn without_a_socket_only_the_settings_that_change_no_key_remain() {
         ("ONLY_ACTIVE_ARCH", "YES"),
         ("ARCHS", "arm64"),
         ("COMPILER_INDEX_STORE_ENABLE", "NO"),
-        ("CODE_SIGNING_ALLOWED", "NO"),
+        ("CODE_SIGN_IDENTITY", "-"),
         ("DEBUG_INFORMATION_FORMAT", "dwarf"),
         ("MODULE_CACHE_DIR", "/R/modules/dv-p01/27B52"),
     ];

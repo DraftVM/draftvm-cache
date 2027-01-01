@@ -38,7 +38,7 @@ fn the_env_digest_is_the_templated_table_and_the_same_for_every_lane() {
     assert_eq!((ns.app.as_str(), ns.xcode_build.as_str()), (APP, "27B52"));
     assert_eq!(
         ns.env_digest,
-        "080d6d2f587d1e1d1c34b0b8102f6600546a8f1eea2f14f25330915982ffeaf9"
+        "a685afcd418b321aac714fc3a799978dff1f0bb48e9be11af4e6970ff231d7e6"
     );
     // another lane and another home: the same digest
     let other = BuildCache {

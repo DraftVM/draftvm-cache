@@ -192,7 +192,7 @@ fn each_setting_the_build_sets_either_way_is_removed_and_named() {
             "ONLY_ACTIVE_ARCH",
             "ARCHS",
             "COMPILER_INDEX_STORE_ENABLE",
-            "CODE_SIGNING_ALLOWED"
+            "CODE_SIGN_IDENTITY"
         ]
     );
 }
@@ -299,7 +299,7 @@ fn an_xcconfig_loses_each_owned_setting_and_names_it() {
         "ONLY_ACTIVE_ARCH = NO",
         "ARCHS[sdk=iphonesimulator*] = x86_64",
         "COMPILER_INDEX_STORE_ENABLE = YES",
-        "CODE_SIGNING_ALLOWED = YES",
+        "CODE_SIGN_IDENTITY = Apple Development",
     ];
     std::fs::write(
         d.join("top.xcconfig"),
