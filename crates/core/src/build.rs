@@ -16,7 +16,7 @@ mod recover;
 mod spawn;
 mod tree;
 
-pub(crate) use tree::TREE_WAIT;
+pub(crate) use tree::{unprivate, TREE_WAIT};
 
 use crate::apppack::flight::Flight;
 use crate::buildcache::{
