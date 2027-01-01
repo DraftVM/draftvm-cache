@@ -20,7 +20,8 @@ libc = "0.2"
 prost = "0.14.4"
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: the default parse can read a number of 17 digits back one step off, so a build's time of over a
-# second came back from the times file different in its last digit; exact costs about twice a float's parse.
+# second came back from the times file different in its last digit; serde_json's docs put exact at about twice a
+# float's parse.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # asm: the CPU's SHA instructions, about five times the portable code on Apple silicon.
 sha2 = { version = "0.10.9", features = ["asm"] }
