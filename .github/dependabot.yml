@@ -1,0 +1,5 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions # the workflows pin each action to a commit; this moves the pins
+    directory: /
+    schedule: { interval: weekly }
