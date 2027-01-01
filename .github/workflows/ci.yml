@@ -3,6 +3,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call: # the release runs these on the tag's commit before it publishes
 permissions:
   contents: read
 concurrency:
@@ -44,3 +45,9 @@ jobs:
           for t in reference/*.test.py; do python3 -I "$t" > /tmp/out || { cat /tmp/out; exit 1; }; done
           python3 -I golden.py | cmp - recipe-golden.json
           python3 -I golden.py config | cmp - config-golden.json
+  packaging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: packaging/test.sh
