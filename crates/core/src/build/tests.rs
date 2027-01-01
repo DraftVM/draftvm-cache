@@ -333,8 +333,7 @@ async fn times_are_kept_for_a_build_into_an_empty_kept_tree_only() {
 /// without its `float_roundtrip` feature (`Cargo.toml`).
 #[test]
 fn a_time_of_seventeen_digits_reads_back_as_kept() {
-    let kept = scratch("times-exact").join("27B52");
-    fs::create_dir_all(&kept).unwrap();
+    let kept = scratch("times-exact").join(XCODE_BUILD);
     let seconds = 1.0 + 433_799_500.0 / 1e9;
     assert_eq!(seconds.to_string(), "1.4337995000000001");
     line::keep_time(&kept, true, seconds).unwrap();
