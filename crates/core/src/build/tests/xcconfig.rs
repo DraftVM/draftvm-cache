@@ -104,7 +104,7 @@ async fn the_builds_settings_win_over_the_agents_xcconfig_and_the_rest_stays_its
         let want = [
             ("COMPILATION_CACHE_ENABLE_CACHING", caching),
             ("ARCHS", "arm64"),
-            ("CODE_SIGNING_ALLOWED", "NO"),
+            ("CODE_SIGN_IDENTITY", "-"),
             ("FOO", "bar"),
             ("OTHER_SWIFT_FLAGS", flags),
             ("DEBUG_INFORMATION_FORMAT", "dwarf-with-dsym"),

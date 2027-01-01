@@ -36,7 +36,7 @@ async fn each_caching_failure_rebuilds_once_without_the_cache() {
             .unwrap()
             .join("modules/a")
             .join(XCODE_BUILD);
-        let tail = format!("COMPILATION_CACHE_ENABLE_CACHING=NO ONLY_ACTIVE_ARCH=YES ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO DEBUG_INFORMATION_FORMAT=dwarf MODULE_CACHE_DIR={}", modules.display());
+        let tail = format!("COMPILATION_CACHE_ENABLE_CACHING=NO ONLY_ACTIVE_ARCH=YES ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- DEBUG_INFORMATION_FORMAT=dwarf MODULE_CACHE_DIR={}", modules.display());
         assert!(calls[1].ends_with(&tail), "{}", calls[1]);
         assert!(!calls[1].contains("PREFIX_MAPPING"), "{}", calls[1]);
         let log = fs::read_to_string(&res.log).unwrap();

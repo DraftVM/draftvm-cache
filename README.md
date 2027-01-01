@@ -58,7 +58,7 @@ If the cache isn't running, the build still works, just without it.
 
 - **To reuse finished apps** you need `--device`, a git checkout, and a `Debug` build with its packages and pods installed. After a reused app starts, a normal build runs in the background so your next native edit is quick.
 - **Worktrees:** give each its own `--lane <name>` to build them at the same time. Without it they share one build folder and wait for each other.
-- **Simulator only:** builds are arm64 and unsigned, so this isn't for release archives.
+- **Simulator only:** builds are arm64 and signed ad hoc, with no certificate, so this isn't for release archives. An app keeps its entitlements: its app groups and keychain groups work as in a plain Xcode build.
 - **Swift packages:** commit an up-to-date `Package.resolved`. The build uses exactly those versions.
 
 ## Android
