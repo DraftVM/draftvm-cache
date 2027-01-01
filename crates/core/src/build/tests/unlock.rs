@@ -28,7 +28,7 @@ fn a_closed_folder_in_a_killed_builds_tree_goes_with_it() {
         fs::set_permissions(at, fs::Permissions::from_mode(mode)).unwrap();
     }
     let _killed = cut::begin(&tree).unwrap();
-    let said = cut::clear(&tree).unwrap().unwrap();
+    let said = cut::clear(&tree, &locked(&tree)).unwrap().unwrap();
     assert!(!said.contains("could not be deleted"), "{said}");
     let mut left: Vec<_> = fs::read_dir(&r)
         .unwrap()
@@ -114,7 +114,7 @@ fn a_fifo_in_a_killed_builds_tree_holds_up_no_build() {
     fs::set_permissions(&shut, fs::Permissions::from_mode(0o000)).unwrap();
     let _killed = cut::begin(&tree).unwrap();
     let start = std::time::Instant::now();
-    let said = cut::clear(&tree).unwrap().unwrap();
+    let said = cut::clear(&tree, &locked(&tree)).unwrap().unwrap();
     assert!(!said.contains("could not be deleted"), "{said}");
     // What the first steps refused the later ones undid, so the line names none of it.
     assert!(!said.contains("unlocking it"), "{said}");
@@ -147,7 +147,7 @@ fn a_flagged_tree_is_moved_aside_after_its_unlock() {
     flag(&tree.join("Build/log"), "uappnd");
     flag(&tree, "uchg");
     let _killed = cut::begin(&tree).unwrap();
-    let said = cut::clear(&tree).unwrap().unwrap();
+    let said = cut::clear(&tree, &locked(&tree)).unwrap().unwrap();
     assert!(!said.contains("could not be deleted"), "{said}");
     assert!(tree.exists() && !tree.join("Build").exists());
 }
@@ -177,7 +177,7 @@ fn a_flag_behind_a_deny_goes() {
     plant(&h, "everyone deny list,search");
     plant(&s, "everyone deny search");
     let _killed = cut::begin(&tree).unwrap();
-    let said = cut::clear(&tree).unwrap().unwrap();
+    let said = cut::clear(&tree, &locked(&tree)).unwrap().unwrap();
     assert!(
         !said.contains("could not be deleted") && !said.contains("took"),
         "{said}"
@@ -193,7 +193,7 @@ fn a_tree_left_as_a_file_or_a_fifo_goes() {
     let tree = r.join("27B52");
     fs::write(&tree, "").unwrap();
     let _killed = cut::begin(&tree).unwrap();
-    let said = cut::clear(&tree).unwrap().unwrap();
+    let said = cut::clear(&tree, &locked(&tree)).unwrap().unwrap();
     assert!(!said.contains("could not be deleted"), "{said}");
     assert!(tree.is_dir());
     if cfg!(target_os = "macos") {
@@ -202,7 +202,7 @@ fn a_tree_left_as_a_file_or_a_fifo_goes() {
         assert!(made.success());
         plant(&tree, "everyone deny delete");
         let _killed = cut::begin(&tree).unwrap();
-        let said = cut::clear(&tree).unwrap().unwrap();
+        let said = cut::clear(&tree, &locked(&tree)).unwrap().unwrap();
         assert!(!said.contains("could not be deleted"), "{said}");
         assert!(tree.is_dir());
     }
@@ -220,7 +220,7 @@ fn what_stays_says_what_unlock_refused() {
     fs::create_dir_all(root.join("Build")).unwrap();
     plant(&root, "everyone deny list,search,delete_child");
     let _killed = cut::begin(&root).unwrap();
-    let said = cut::clear(&root).unwrap().unwrap();
+    let said = cut::clear(&root, &locked(&root)).unwrap().unwrap();
     assert!(!said.contains("could not be deleted"), "{said}");
 
     let tree = r.join("27B52");
@@ -232,7 +232,7 @@ fn what_stays_says_what_unlock_refused() {
     plant(&tree.join("a/b"), "everyone deny list,search");
     plant(&tree.join("a"), "everyone deny search,readsecurity");
     let _killed = cut::begin(&tree).unwrap();
-    let said = cut::clear(&tree).unwrap().unwrap();
+    let said = cut::clear(&tree, &locked(&tree)).unwrap().unwrap();
     assert!(said.contains("could not be deleted"), "{said}");
     assert!(said.contains("unlocking it, /"), "{said}");
 
@@ -243,8 +243,9 @@ fn what_stays_says_what_unlock_refused() {
         "everyone deny list,search,delete_child",
     );
     let _killed = cut::begin(&other.join("27B52")).unwrap();
+    let lock = locked(&other.join("27B52")); // beside the tree, so taken before its parent closes
     fs::set_permissions(&other, fs::Permissions::from_mode(0o500)).unwrap();
-    let e = cut::clear(&other.join("27B52")).unwrap_err();
+    let e = cut::clear(&other.join("27B52"), &lock).unwrap_err();
     assert!(e.to_string().contains("unlocking it, /"), "{e}");
 }
 
@@ -285,7 +286,7 @@ fn a_tree_swapped_for_a_link_leaves_its_target_alone() {
         if let Some(acl) = folder {
             plant(&lane, acl);
         }
-        let said = cut::clear(&tree);
+        let said = cut::clear(&tree, &locked(&tree));
         if folder.is_none() {
             let said = said.unwrap().unwrap();
             assert!(!said.contains("could not be deleted"), "{own}: {said}");
@@ -327,7 +328,7 @@ fn a_tree_nothing_can_list_is_unlocked_by_its_name() {
             let _killed = cut::begin(&tree).unwrap();
             plant(&lane, "everyone deny list");
             let start = std::time::Instant::now();
-            let said = cut::clear(&tree);
+            let said = cut::clear(&tree, &locked(&tree));
             let took = start.elapsed();
             let said = said.unwrap().unwrap();
             assert!(
@@ -380,11 +381,12 @@ fn a_refused_move_is_an_error_that_says_why() {
     let parent = r.join("parent");
     fs::create_dir_all(parent.join("27B52/Build")).unwrap();
     let _killed = cut::begin(&parent.join("27B52")).unwrap();
+    let lock = locked(&parent.join("27B52")); // beside the tree, so taken before its parent closes
     fs::set_permissions(&parent, fs::Permissions::from_mode(0o500)).unwrap();
     if fs::write(parent.join("probe"), "").is_ok() {
         return; // root writes past the mode, so nothing refuses the move
     }
-    let e = cut::clear(&parent.join("27B52")).unwrap_err();
+    let e = cut::clear(&parent.join("27B52"), &lock).unwrap_err();
     assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied, "{e}");
     assert!(e.to_string().starts_with("Permission denied"), "{e}");
 }

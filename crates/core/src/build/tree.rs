@@ -10,8 +10,9 @@
 //! process groups of their own, write on for seconds over what a build that took the lock at once compiled. A killed
 //! runner's build service can also outlive its xcodebuild and write in-process (materializing cached outputs,
 //! copying) with no path in its arguments. So a build that takes the tree, and `recover::rebuild` before deleting the
-//! lane's stores, waits within the same bound until no process of this user names `<tree>/Build/` in its arguments
-//! and no build service holds a file under it open.
+//! lane's stores, waits within the same bound until no process of this user names `<tree>/Build/` in its arguments,
+//! the tree itself or an aside of it (a killed build's unlocking step, `cut.rs`), and no build service holds a file
+//! under it open (`names` says why the tree itself is safe to match).
 //!
 //! The lock order of a build: the kept tree, then the key's flight (`flight::enter`), then the device
 //! (`Devices::start`). Each is taken only while holding the ones before it, and none is waited for while holding a
@@ -153,12 +154,49 @@ fn taken(derived_data: &Path, wait: Duration, echo: bool) -> io::Result<Flight> 
         io::Error::new(
             io::ErrorKind::TimedOut,
             format!(
-                "another build held the kept tree {} for {} s; no build ran",
+                "another build held the kept tree {} for {} s; no build ran{}",
                 derived_data.display(),
-                wait.as_secs()
+                wait.as_secs(),
+                holders(derived_data)
             ),
         )
     })
+}
+
+/// The processes a wait names by pid and command, and how many characters of each command: enough to tell the step
+/// to end by its tool and its tree, in a few lines where a busy Mac may have many processes naming the tree.
+const HOLDERS_SHOWN: usize = 3;
+const COMMAND_SHOWN: usize = 160;
+
+/// What names the kept tree, for a wait that ran out: up to `HOLDERS_SHOWN`, each its pid and its command's start, and
+/// how to end them all, so a step that a stop of its build left running (`cut.rs`' `unlock`) is seen by its pid; empty
+/// when nothing names it or the list cannot be read. Only once the wait is over, never at its start: then a live fill
+/// or another build, which the wait is for, names the tree too.
+fn holders(derived_data: &Path) -> String {
+    let pids = others(derived_data, std::process::id()).unwrap_or_default();
+    if pids.is_empty() {
+        return String::new();
+    }
+    let shown: Vec<String> = pids
+        .iter()
+        .take(HOLDERS_SHOWN)
+        .map(|&pid| {
+            let args = sys::args(pid).ok().flatten().unwrap_or_default();
+            let command: String = String::from_utf8_lossy(&args)
+                .replace('\0', " ")
+                .trim_end()
+                .chars()
+                .take(COMMAND_SHOWN)
+                .collect();
+            format!("{pid} `{command}`")
+        })
+        .collect();
+    let all: Vec<String> = pids.iter().map(u32::to_string).collect();
+    format!(
+        "; what names it: {}; if none is a build you still want, end them with `kill -9 {}`",
+        shown.join(", "),
+        all.join(" ")
+    )
 }
 
 fn others(derived_data: &Path, me: u32) -> io::Result<Vec<u32>> {
@@ -243,19 +281,36 @@ fn serves(args: &[u8]) -> bool {
     program.rsplit(|&b| b == b'/').next() == Some(SERVICE)
 }
 
+// A mark of no tree holds nothing, as it names nothing (`names`): every path starts with an empty one.
 fn holds(paths: &[Vec<u8>], marks: &[Vec<u8>]) -> bool {
     paths.iter().any(|p| {
-        marks
-            .iter()
-            .any(|m| p.starts_with(m) || p.as_slice() == &m[..m.len() - 1])
+        marks.iter().any(|m| {
+            m.strip_suffix(b"/Build/")
+                .is_some_and(|tree| !tree.is_empty())
+                && (p.starts_with(m) || p.as_slice() == &m[..m.len() - 1])
+        })
     })
 }
 
+/// Whether an argument names the tree: holds `<tree>/Build/`, as a build's tools do, or is the tree itself or an aside
+/// of it, as a killed build's unlocking step is (`cut.rs`), which holds no `/Build/` when it starts at the tree. The
+/// tree itself is also xcodebuild's own `-derivedDataPath <tree>`, which is harmless: a build asks before its
+/// xcodebuild or after it ended, and a wait that ran out names another build's among what its user is to look at
+/// (`holders`). A mark of no tree (`/Build/`, which an empty `derived_data` makes) names nothing: by its `/Build/` alone
+/// it would name every Xcode build's tools, and as a tree every argument, since every argument list ends in an empty
+/// one. What this and `holds` pick, a build waits for and a wait that ran out tells its user to `kill -9`.
 fn names(args: &[u8], marks: &[Vec<u8>]) -> bool {
     args.split(|&b| b == 0).any(|arg| {
-        marks
-            .iter()
-            .any(|mark| arg.windows(mark.len()).any(|w| w == mark.as_slice()))
+        marks.iter().any(|mark| {
+            mark.strip_suffix(b"/Build/")
+                .filter(|tree| !tree.is_empty())
+                .is_some_and(|tree| {
+                    arg.windows(mark.len()).any(|w| w == mark.as_slice())
+                        || arg.strip_prefix(tree).is_some_and(|rest| {
+                            rest.is_empty() || rest.starts_with(super::cut::ASIDE.as_bytes())
+                        })
+                })
+        })
     })
 }
 

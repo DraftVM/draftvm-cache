@@ -28,6 +28,14 @@ The first build under new settings is always a `miss`. After that, look for what
 | A macro or package plugin must be enabled or trusted | Trust it once in Xcode, or pass `-skipMacroValidation` or `-skipPackagePluginValidation` after `--` |
 | A resolved file is out of date | `Package.resolved` is older than the project's packages. Resolve the packages in Xcode and commit it. With no such file the build runs, with the versions Xcode chooses |
 
+## The build waits, or ends with `no build ran`
+
+| Message | Cause and fix |
+|---|---|
+| `another build holds the kept tree ...; waiting up to 1800 s for it` | Another build of this build folder runs, or the background build behind a reused app, or a step that unlocks a killed build's folder before it is deleted: a build stopped or killed during that step leaves it running, and the next build waits for it. Give each worktree its own `--lane` to build at the same time |
+| `another build held the kept tree ... for 1800 s; no build ran` | The wait ran out. After `what names it:` the message names up to three of the processes that name the build folder, each with its command, and gives one `kill -9` for all of them. Run it if none is a build you still want, then build again. With no `what names it:`, no process names the folder: another `draftvm-cache build` of it is between its steps. Wait for it, or stop it |
+| `a stopped build's processes (...) still work in the kept tree ...; waiting for them to end` | A build that was stopped or killed left compilers, or a step that unlocks a killed build's folder, at work in the build folder. They end on their own and the build goes on. At 1800 s the build ends with `still worked in the kept tree ... at the tree's bound`: end the processes it lists, then build again |
+
 ## `pack: off (<reason>)`
 
 | Reason | Cause | Fix |

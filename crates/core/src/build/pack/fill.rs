@@ -134,7 +134,7 @@ pub(crate) async fn fill(
             "a build ran in the kept tree before the fill started".to_string(),
         ));
     }
-    let cleared = cut::clear(derived)?;
+    let cleared = cut::clear(derived, &held)?;
     if unbuilt(req, derived, native)?.is_none() {
         return Ok(Filled::Skipped(
             "the kept tree is no longer empty or behind the pack".to_string(),

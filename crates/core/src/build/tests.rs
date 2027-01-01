@@ -9,6 +9,14 @@ use crate::buildcache::Status;
 use crate::tests::{scratch, start, Running, XCODE_BUILD};
 use std::fs;
 
+/// The kept tree's lock, as a build holds it while it clears the tree (`cut::clear` hands it to each unlocking step).
+fn locked(tree: &std::path::Path) -> crate::apppack::flight::Flight {
+    let lock = super::tree::lock_path(tree);
+    crate::apppack::flight::lock(&lock, std::time::Duration::ZERO)
+        .unwrap()
+        .expect("the tree's lock is free")
+}
+
 mod args;
 mod changed;
 mod checkout;
@@ -22,6 +30,7 @@ mod fallback;
 mod lift;
 mod mark;
 mod module_cache;
+mod orphaned_unlock;
 mod packages;
 mod passed;
 mod rebuild;
