@@ -57,9 +57,9 @@ draftvm-cache build --workspace ios/MyApp.xcworkspace --scheme MyApp --device <s
 If the cache isn't running, the build still works, just without it.
 
 - **To reuse finished apps** you need `--device`, a git checkout, and a `Debug` build with its packages and pods installed. After a reused app starts, a normal build runs in the background so your next native edit is quick.
-- **Worktrees:** give each its own `--lane <name>` to build them at the same time. Without it they share one build folder and wait for each other.
+- **Worktrees:** give each its own `--lane <name>` to build them at the same time. Without it they share one build folder and wait for each other. A lane also keeps its own Swift package checkouts, so its first build fetches them.
 - **Simulator only:** builds are arm64 and signed ad hoc, with no certificate, so this isn't for release archives. An app keeps its entitlements: its app groups and keychain groups work as in a plain Xcode build.
-- **Swift packages:** commit an up-to-date `Package.resolved`. The build uses exactly those versions.
+- **Swift packages:** commit an up-to-date `Package.resolved`. The build uses exactly those versions. Without the file the build still runs, with the versions Xcode chooses, and its app isn't stored for reuse.
 
 ## Android
 
@@ -97,7 +97,7 @@ This part runs on macOS and Linux.
 
 ## Good to know
 
-- **Disk:** the compile and Gradle stores together use up to 40% of the disk, then drop the oldest entries. Set a limit in bytes with `--store-bytes`. Finished apps have their own limit of 10 GB. Kept build folders (`derived`, `plugin`, `modules` and `spm` under `~/.draftvm/cache`) have none: delete them when you need the space and no build is running.
+- **Disk:** the compile and Gradle stores together use up to 40% of the disk, then drop the oldest entries. Set a limit in bytes with `--store-bytes`. Finished apps have their own limit of 10 GB. Kept build folders (`derived`, `plugin`, `modules`, `spm` and `repo` under `~/.draftvm/cache`) have none: delete them when you need the space and no build is running.
 - **Is it working?** `draftvm-cache cas-stats --socket ~/.draftvm/cas-$XCODE.sock` prints what's stored and served.
 - **Start over:** stop the cache and delete `~/.draftvm/cache`.
 - **One machine:** it doesn't share results between machines.

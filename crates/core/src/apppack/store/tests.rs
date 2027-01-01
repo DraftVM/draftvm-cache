@@ -341,7 +341,7 @@ fn the_fuzz_entry_gives_each_reader_its_input_by_the_first_byte() {
         mode: Mode::File,
     }]);
     // Each reader's own input reads, and reads under no other reader, but that an index entry is also a path.
-    let own: [&[u8]; 7] = [
+    let own: [&[u8]; 8] = [
         index.as_bytes(),
         b"a\"\0",
         &whole,
@@ -349,15 +349,16 @@ fn the_fuzz_entry_gives_each_reader_its_input_by_the_first_byte() {
         b"2F61\n",
         b"root\t/co\n3\t1\t1\t1\t1\t-\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tPods/a.h\n",
         b"module.exports = {};\n",
+        b"m.c\n{ \"directory\": \"/w\", \"file\": \"m.c\", \"arguments\": [\"clang\"]},\n",
     ];
     for (which, input) in own.iter().enumerate() {
-        for other in 0..7 {
+        for other in 0..8 {
             let reads = other as usize == which || (which, other) == (0, 1);
             assert_eq!(pick(other, input), reads, "{which} read by {other}");
         }
-        // The byte wraps: 7 is the first reader again.
-        assert!(pick(which as u8 + 7, input), "{which}, wrapped");
-        assert!(pick(which as u8 + 14, input), "{which}, wrapped twice");
+        // The byte wraps: 8 is the first reader again.
+        assert!(pick(which as u8 + 8, input), "{which}, wrapped");
+        assert!(pick(which as u8 + 16, input), "{which}, wrapped twice");
     }
     assert!(!fuzz_parsers(b""));
 }

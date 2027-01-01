@@ -185,6 +185,7 @@ fn builds_over_two_kept_trees_and_two_keys_at_once_end_with_each_key_built_once(
     let bounded = Wanted {
         join: Duration::from_secs(600),
         tree_wait: Duration::from_secs(600),
+        envfile_wait: Duration::ZERO,
         ..rig.wanted()
     };
     let go = Barrier::new(4);
@@ -222,6 +223,7 @@ fn a_build_waits_for_its_kept_tree_and_past_the_wait_runs_nothing() {
     .expect("the tree's lock");
     let impatient = Wanted {
         tree_wait: Duration::from_millis(300),
+        envfile_wait: Duration::ZERO,
         ..rig.wanted()
     };
     let cache = rig.cache("a");

@@ -92,6 +92,7 @@ fn a_build_killed_between_its_launch_and_its_record_leaves_no_pack_and_the_next_
             join: Duration::from_secs(60),
             environment: vec![("PATH".into(), "/usr/bin".into())],
             tree_wait: Duration::from_secs(60),
+            envfile_wait: Duration::ZERO,
         };
         let req = rig::request_at(&top.join("ws"), "Debug", &[]);
         let _ = tokio::runtime::Builder::new_current_thread()
@@ -170,8 +171,8 @@ fn a_build_killed_between_its_launch_and_its_record_leaves_no_pack_and_the_next_
         (rig.xcodebuilds(), rig.installs(), rig.keys()),
         (2, "2".into(), 1)
     );
-    // Where the time went after xcodebuild, in the log alone: to the app started, then the record after it, and the
-    // record's reads beside the launch.
+    // Where the time went, in the log alone: before xcodebuild; after it to the app started, how much of that before
+    // the install, then the record after the launch, and the record's reads, reaper and sweep beside the launch.
     let log = rig.log("a");
     let timed = log
         .lines()
@@ -179,10 +180,14 @@ fn a_build_killed_between_its_launch_and_its_record_leaves_no_pack_and_the_next_
     let timed = timed.unwrap_or_else(|| panic!("{log}"));
     assert!(
         timed.contains(" s to the app started (")
-            && timed.contains(" s for the pack's record after the launch,")
-            && timed.contains("; the record's reads took "),
+            && timed.contains(" s of it before the install), then ")
+            && timed.contains(" s for the pack's record after the launch; beside the launch from when the device held the app")
+            && timed.contains(" s for the record's reads and ")
+            && timed.contains(" s for the reaper and the sweep"),
         "{timed}"
     );
+    let before = "draftvm: before xcodebuild: ";
+    assert!(log.lines().any(|l| l.starts_with(before)), "{log}");
     served(&rig.build("a"));
     assert_eq!(rig.xcodebuilds(), 2);
 }

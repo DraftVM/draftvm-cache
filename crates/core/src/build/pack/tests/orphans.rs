@@ -142,6 +142,7 @@ fn a_build_killed_during_xcodebuild_leaves_its_kept_tree_held_until_xcodebuild_e
             join: Duration::from_secs(60),
             environment: Vec::new(),
             tree_wait: Duration::from_secs(60),
+            envfile_wait: Duration::ZERO,
         };
         let req = rig::request_at(repo, "Debug", &[]);
         let _ = tokio::runtime::Builder::new_current_thread()

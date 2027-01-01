@@ -14,14 +14,16 @@
 //! reads (the key made again, what changed during the build, the learned inputs from the tree's `build.db`, the
 //! installed ones hashed) begin once the device holds the app and run beside the launch and its watch, which waits
 //! anyway, since they read nothing the device does; never beside the install, which an endpoint agent that answers
-//! every open in turn would hold up. Its write, the reaper and the sweep run after the launch. The tree is let go
-//! after the record, and the key's flight once `run_packed` returns, so a build of the key that starts meanwhile
-//! waits for the flight and then finds the pack; a build killed between the launch and the record leaves the app on
-//! the device and no pack, and the next build of the key builds and records it, relaunching what the device already
-//! holds, or installing it once more when the kill came inside the launch, before its watch wrote the device's record
-//! (`device.rs`). What landed for a record that is then refused names no record, and the reaper takes it after its
-//! grace.
+//! every open in turn would hold up. The reaper (sparing this build's copy, landed blobs and key) and the sweep
+//! follow the reads on that same thread beside the launch; only the record's write and judge run after the launch.
+//! The tree is let go after the record, and the key's flight once `run_packed` returns, so a build of the key that
+//! starts meanwhile waits for the flight and then finds the pack; a build killed between the launch and the record
+//! leaves the app on the device and no pack, and the next build of the key builds and records it, relaunching what
+//! the device already holds, or installing it once more when the kill came inside the launch, before its watch wrote
+//! the device's record (`device.rs`). What landed for a record that is then refused names no record, and the reaper
+//! takes it after its grace.
 
+use super::request::BESIDE_ENVFILE;
 use super::{leftovers, product, Lane, NotStarted, Notes, Packed, APPS_BYTES, CRASHED};
 use crate::apppack::checks;
 use crate::apppack::device::Started;
@@ -39,10 +41,26 @@ const GIVE_WAY_LEFT: &str = "this build's app was to replace the held pack, but 
                              file's old bytes (named in the build's log), so it is not stored, nor any build of this \
                              tree until that file changes";
 
+/// The same where this build may have read its user's `/tmp/envfile`.
+const GIVE_WAY_ENVFILE: &str =
+    "this build's app was to replace the held pack, but a file at /tmp/envfile may have \
+                                chosen its env file, so it is not stored";
+
 /// Why a build whose restore left a file's time as it was is not packed (`Lane::keep`).
 pub(super) const LEFT: &str = "a file restored with an older time kept it (named in the build's log), so this build \
                                 may have compiled its old bytes, and none of this tree is packed until that file \
                                 changes, as a `touch` of it does";
+
+/// Why a build that ran beside its user's `/tmp/envfile` is not packed: the pack's key holds nothing of what that file
+/// chose, so the pack would be served to a build of another env file.
+pub(super) const ENVFILE_READ: &str =
+    "a file at /tmp/envfile may have chosen this build's env file, which no pack's key \
+                                holds; a build that names its env file with ENVFILE is packed";
+
+/// Why a build whose Swift packages' versions Xcode chose is not packed (`build::packages`).
+pub(super) const UNPINNED: &str =
+    "the project came without the Package.resolved of its container, so Xcode chose its Swift packages' versions, \
+     which no pack's key holds; commit the file for a pack";
 
 impl Lane<'_> {
     /// After `build` passed: its product copied out, checked, landed, put on the device, then recorded under `key`,
@@ -61,11 +79,15 @@ impl Lane<'_> {
     ) -> (Packed, Option<Result<Started, NotStarted>>) {
         let t0 = Instant::now();
         let unjudged = |why: String| (Packed::Not(why), None);
+        // The file may have gone since, while the build waited for its tree: what is kept under this key would be served
+        // to a build of any other file.
+        let beside = self.toolchain.ends_with(BESIDE_ENVFILE);
         // Not recorded, and not read for a record: the app still goes on the device.
-        let refused = build
-            .restored
-            .is_some_and(|r| r.left > 0)
-            .then(|| LEFT.to_string());
+        let left = build.restored.is_some_and(|r| r.left > 0).then_some(LEFT);
+        let refused = left
+            .or((build.envfile_read || beside).then_some(ENVFILE_READ))
+            .or(build.unpinned.then_some(UNPINNED))
+            .map(str::to_string);
         let found = match product::find(&env.derived_data, &req.configuration, build.boundary) {
             Ok(app) => app,
             Err(why) => return unjudged(why),
@@ -104,29 +126,44 @@ impl Lane<'_> {
             .packs
             .land(&app)
             .map_err(|e| format!("the pack could not be written: {e}"));
+        let landed_for = t0.elapsed();
         let (product, hashes) = match &landed {
             Ok(Ok(landed)) => (Some(landed.product.clone()), Some(landed.hashes.clone())),
             _ => (None, None),
         };
         let bundle = |_: &Path| Ok(app.clone());
         let request = self.request();
-        // The record's reads from the moment the device holds the app, beside the launch and its watch, which waits
-        // anyway: they read nothing the device does, and its write still follows the launch. Never beside the
-        // install: on a host whose endpoint agent answers every open in turn, they would hold the install up. At
-        // `Utility`: the command's end waits on them.
+        // At `Utility`: the command's end waits on the reads, reaper and sweep started once the device holds the app.
         let (held, reads) = std::sync::mpsc::channel::<()>();
-        let (request, built_ref) = (&request, &built);
-        let (device, launched, ready) = std::thread::scope(|s| {
-            let reading = match (&landed, &refused) {
-                (Err(why), _) | (_, Some(why)) => Err(why),
-                (Ok(landed), None) => Ok(crate::qos::spawn(s, Qos::Utility, move || {
-                    // No signal is a start that ended before the launch: the reads run all the same.
-                    let _ = reads.recv();
-                    let began = Instant::now();
-                    let ready = self.packs.ready_record(request, key, landed, built_ref);
-                    (ready, began.elapsed())
-                })),
-            };
+        let (request, built_ref, snap_ref, hashes_ref, landed_ref, refused_ref) = (
+            &request,
+            &built,
+            &snapshot,
+            hashes.as_ref(),
+            &landed,
+            &refused,
+        );
+        let (device, launched, during) = std::thread::scope(|s| {
+            let worker = crate::qos::spawn(s, Qos::Utility, move || {
+                // No signal is a start that ended before the launch: the reads and clean-up run all the same.
+                let _ = reads.recv();
+                let ready = match (landed_ref, refused_ref) {
+                    (Err(why), _) | (_, Some(why)) => Err(why),
+                    (Ok(landed), None) => {
+                        let began = Instant::now();
+                        Ok((
+                            self.packs.ready_record(request, key, landed, built_ref),
+                            began.elapsed(),
+                        ))
+                    }
+                };
+                let cleanup = Instant::now();
+                let reaped = self
+                    .packs
+                    .reap_for_build(APPS_BYTES, key, snap_ref, hashes_ref);
+                let swept = leftovers::sweep(self.packs.shared());
+                (ready, reaped, swept, cleanup.elapsed())
+            });
             let signal = || {
                 let _ = held.send(());
             };
@@ -137,10 +174,13 @@ impl Lane<'_> {
             );
             let launched = t0.elapsed();
             drop(held);
-            // A panic of the reads goes on in the build, as it did when they ran on this thread.
-            let ready = reading.map(|r| r.join().unwrap_or_else(|p| std::panic::resume_unwind(p)));
-            (device, launched, ready)
+            // A panic of the reads or clean-up goes on in the build, as it did when they ran on this thread.
+            let during = worker
+                .join()
+                .unwrap_or_else(|p| std::panic::resume_unwind(p));
+            (device, launched, during)
         });
+        let (ready, reaped, swept, cleaned_for) = during;
         let read_for = ready.as_ref().ok().map(|(_, took)| *took);
         let ready = ready.map(|(ready, _)| ready);
         super::pause::at(super::pause::LAUNCHED, &env.derived_data);
@@ -179,7 +219,8 @@ impl Lane<'_> {
         // Where this build's app is to take the held pack's place and may not be recorded, the held pack still goes:
         // `--build always` distrusts it, or its app crashed.
         let replace = |notes: &mut Notes| match &refused {
-            Some(_) => self.forgotten(key, GIVE_WAY_LEFT, notes),
+            Some(_) if left.is_some() => self.forgotten(key, GIVE_WAY_LEFT, notes),
+            Some(_) => self.forgotten(key, GIVE_WAY_ENVFILE, notes),
             None => {
                 let packed = record(&Request {
                     always: true,
@@ -208,13 +249,9 @@ impl Lane<'_> {
             }
             (packed, _) => packed,
         };
-        // After every build with a key, stored or not, and after its replace: this build's own reaper never takes the
-        // copy or a blob the replace still lands. The store's bound is kept by whoever comes by, and so is what killed
-        // builds left.
-        if let Err(e) = self.packs.reap(APPS_BYTES) {
+        if let Err(e) = reaped {
             notes.push(format!("the app store was not reaped: {e}"));
         }
-        let swept = leftovers::sweep(self.packs.shared());
         if swept > 0 {
             let apps = self.packs.shared().display();
             notes.push(format!(
@@ -229,14 +266,17 @@ impl Lane<'_> {
         };
         let timed = format!(
             "after xcodebuild: {:.2} s to {start} (the product's copy, checks and blobs, the install, the launch and \
-             its watch), then {:.2} s for the pack's record after the launch, the reaper and the sweep{}",
+             its watch; {:.2} s of it before the install), then {:.2} s for the pack's record after the launch; \
+             beside the launch from when the device held the app (or from the start's end, when it ended before a \
+             launch): {}{:.2} s for the reaper and the sweep",
             launched.as_secs_f64(),
+            landed_for.as_secs_f64(),
             (t0.elapsed() - launched).as_secs_f64(),
             read_for.map_or(String::new(), |d| format!(
-                "; the record's reads took {:.2} s in all, beside the launch from when the device held the app (or \
-                 from the start's end, when it ended before a launch)",
+                "{:.2} s for the record's reads and ",
                 d.as_secs_f64()
-            ))
+            )),
+            cleaned_for.as_secs_f64(),
         );
         let _ = super::super::log::note(&notes.log, &timed);
         // The lines land in this build's log, not in the next build's, before the tree is let go.

@@ -2,6 +2,12 @@
 //! its own child, the tool exits 128 plus the signal, and a stopped cached build is never taken for a cache
 //! failure.
 
+// The helper unwraps as the tests do (clippy.toml).
+#[cfg(test)]
+#[path = "common/root.rs"]
+mod root;
+
+use root::{root, Root};
 use std::io;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
@@ -45,10 +51,8 @@ fn within(f: impl Fn() -> bool) -> bool {
 }
 
 /// A directory with the fake xcodebuild on its `bin/`.
-fn rig(name: &str) -> io::Result<PathBuf> {
-    let root = std::env::temp_dir().join(format!("dvw-{name}-{}", std::process::id()));
-    // A run before this one may have left it; none is fine.
-    let _cleared = std::fs::remove_dir_all(&root);
+fn rig(name: &str) -> io::Result<Root> {
+    let root = root(name);
     std::fs::create_dir_all(root.join("bin"))?;
     let fake = root.join("bin/xcodebuild");
     // Written by a child `sh`, never by this process: on Linux a file open for writing cannot be executed (ETXTBSY),

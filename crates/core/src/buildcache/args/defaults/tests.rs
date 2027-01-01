@@ -341,6 +341,11 @@ fn cf_path_matches_subprocess_read_all_on_this_mac() {
     let all = routes(&user);
     let cf = lane_default(Path::new(DEFAULTS_BIN), me, ANSWERS).unwrap();
     let sub = read_all(Path::new(DEFAULTS_BIN), Path::new(PLUTIL), &all, ANSWERS).unwrap();
-    let sub = first_hit(&all, sub);
+    let sub = all.iter().zip(sub).find_map(|(route, path)| {
+        path.map(|path| StoredDefault {
+            path,
+            delete: delete(route),
+        })
+    });
     assert_eq!(cf, sub);
 }

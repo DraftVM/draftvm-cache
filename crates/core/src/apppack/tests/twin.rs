@@ -144,12 +144,21 @@ fn a_twin_whose_link_leads_to_other_bytes_is_a_miss_and_to_the_same_bytes_a_hit(
     let key = rig.build();
     let twin = twin(&rig);
     let link = twin.join(READ[1]);
-    fs::remove_file(&link).expect("the link goes");
-    std::os::unix::fs::symlink("../../../Other/Foo.h", &link).expect("retargeted");
+    // Linux's clock for files moves in ticks of milliseconds, so the two headers, written and copied in one, would carry
+    // one stamp, and the second be taken for the first. APFS keeps nanoseconds.
+    let same = twin.join("ios/Pods/Same/Foo.h");
+    set_modified(
+        &same,
+        std::time::SystemTime::now() - std::time::Duration::from_secs(60),
+    );
+    let retarget = |to: &str| {
+        fs::remove_file(&link).expect("the link goes");
+        std::os::unix::fs::symlink(to, &link).expect("retargeted");
+    };
+    retarget("../../../Other/Foo.h");
     assert_eq!(changed_in(&rig, &twin), [READ[1]]);
     // The compiler reads the bytes behind the link, and these are the bytes the build read.
-    fs::remove_file(&link).expect("the link goes");
-    std::os::unix::fs::symlink("../../../Same/Foo.h", &link).expect("retargeted");
+    retarget("../../../Same/Foo.h");
     assert_eq!(hit_in(&rig, &twin), key);
 }
 

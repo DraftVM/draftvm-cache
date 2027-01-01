@@ -13,7 +13,7 @@ The names live in `Reason` (`crates/core/src/buildcache.rs`), `PackOff` and `Mis
 | `bad_app` | `--app` isn't a plain name | Use letters, digits, `.`, `_`, `-`, not starting with `_` |
 | `args_refused` | The last argument after `--` needs a value | Complete the argument. No build ran |
 | `xcconfig_refused` | The `-xcconfig` file can't be read as Xcode reads it | The message names the file and line. No build ran |
-| `envfile_refused` | `/private/tmp/envfile` exists and isn't a plain file of yours. react-native-config would read it | Find the owner with `ls -l`, remove it, and name your env file with `ENVFILE` |
+| `envfile_refused` | `/private/tmp/envfile` exists and isn't a plain file of yours alone: another user's, a folder or link, writable by others, or with a second name. react-native-config would read it | Find the owner with `ls -l`, remove it, and name your env file with `ENVFILE` |
 | `build_failed` | The build failed before the cache was asked anything | Fix the first `error:` in the build log |
 | `cas_error`, `missing_object`, `cache_poisoned`, `build_system_crashed`, `compiler_crashed` | Caching itself failed the build, so it ran again without the cache | The result is right but slow. If it repeats, report it with the log |
 
@@ -26,7 +26,7 @@ The first build under new settings is always a `miss`. After that, look for what
 | Error | Cause and fix |
 |---|---|
 | A macro or package plugin must be enabled or trusted | Trust it once in Xcode, or pass `-skipMacroValidation` or `-skipPackagePluginValidation` after `--` |
-| A resolved file is required, or is out of date | `Package.resolved` is missing or old. Resolve the packages in Xcode and commit it |
+| A resolved file is out of date | `Package.resolved` is older than the project's packages. Resolve the packages in Xcode and commit it. With no such file the build runs, with the versions Xcode chooses |
 
 ## `pack: off (<reason>)`
 
@@ -36,7 +36,6 @@ The first build under new settings is always a `miss`. After that, look for what
 | `device` | The build is for a real device | App reuse is for simulators |
 | `no_manifest` | Not a git checkout, or git can't list its files | Run the git command the message quotes |
 | `no_recipe` | The app's native files can't be listed for certain | The message names the config, folder or lockfile. Often `pod install` or the package install hasn't run |
-| `envfile` | Your own `/private/tmp/envfile` exists. It picks the app's env file, so a stored app could have the wrong one | Name the env file with `ENVFILE` instead, and delete the file |
 | `requested` | `--build always` | None needed |
 
 ## `pack: miss`
@@ -49,7 +48,7 @@ The first build under new settings is always a `miss`. After that, look for what
 | `pack_corrupt` | A stored file was damaged or gone. The entry was deleted and is built again |
 | `product_invalid`, `install_failed`, `launch_failed`, `launch_crashed`, `device_busy`, `device_error` | An app was stored but didn't start on the simulator, so it was built. The line quotes the simulator's error |
 
-A miss on **every** build with nothing edited: a build script changes a file it also reads, or an argument or environment variable differs each time. `not packed: <why>` on the line says why the next build won't hit either.
+A miss on **every** build with nothing edited: a build script changes a file it also reads, or an argument or environment variable differs each time. `not packed: <why>` on the line says why the next build won't hit either. Three causes are yours to fix: your own `/private/tmp/envfile` picked the app's env file (name it with `ENVFILE` instead, and delete the file); the project has no `Package.resolved` (commit it); the scheme builds two apps (pass a scheme that builds one).
 
 ## The service won't start
 
@@ -61,4 +60,4 @@ A miss on **every** build with nothing edited: a build script changes a file it 
 
 ## Disk
 
-`--store-bytes` limits the compile and Gradle stores under `store/`. Eviction runs once a minute, only after a minute without builds, and logs `reap: ... evicted`. `apps/` has its own limit of 10 GB. `derived/`, `plugin/`, `modules/` and `spm/` have none. With no build running, they can be deleted: the next build is slower, not wrong.
+`--store-bytes` limits the compile and Gradle stores under `store/`. Eviction runs once a minute, only after a minute without builds, and logs `reap: ... evicted`. `apps/` has its own limit of 10 GB. `derived/`, `plugin/`, `modules/`, `spm/` and `repo/` have none. With no build running, they can be deleted: the next build is slower, not wrong.

@@ -92,6 +92,8 @@ fn ran_at(tree: &Path, at: SystemTime) {
 
 const A: &str = "0ee5fc05fcc0f916bc6bc308766177a2";
 const B: &str = "3a0dee969509a7b4930ea5006370f5df";
+const C: &str = "cccccccccccccccccccccccccccccccc";
+const D: &str = "dddddddddddddddddddddddddddddddd";
 
 /// The product is the one `.app` folder of the configuration's products folder, and only when the description the
 /// last build used makes the app there, appended by that build or, for a null build, by an earlier one; with no
@@ -104,9 +106,9 @@ fn the_product_is_the_one_app_the_builds_description_makes() {
     let earlier = SystemTime::now() - hour;
     let later = SystemTime::now() + hour;
     let none = find(&tree, "Debug", earlier).unwrap_err();
-    assert!(
-        none.starts_with(&format!("no products in {}: ", products.display())),
-        "{none}"
+    assert_eq!(
+        none,
+        "the build left no app in Xcode's folder for Debug Simulator apps (entity not found)"
     );
     fs::create_dir_all(&products).unwrap();
     // Neither a file named like a bundle nor a folder that is none is a product.
@@ -114,7 +116,7 @@ fn the_product_is_the_one_app_the_builds_description_makes() {
     fs::create_dir_all(products.join("Shopper.app.dSYM")).unwrap();
     assert_eq!(
         find(&tree, "Debug", earlier),
-        Err(format!("the build left no .app in {}", products.display()))
+        Err("the build left no app in Xcode's folder for Debug Simulator apps".into())
     );
     let app = products.join("Shopper.app");
     fs::create_dir_all(&app).unwrap();
@@ -125,9 +127,8 @@ fn the_product_is_the_one_app_the_builds_description_makes() {
     assert_eq!(
         unread,
         format!(
-            "{} was not made by this build, and its build description could not be read (no build ran in this \
-             kept tree ({BUILD_DB} was not written by this build))",
-            app.display()
+            "Shopper.app was not made by this build, and its build description could not be read (no build ran in this \
+             kept tree ({BUILD_DB} was not written by this build))"
         )
     );
     // The last build's description makes the app here: its product, changed or not.
@@ -148,31 +149,40 @@ fn the_product_is_the_one_app_the_builds_description_makes() {
         B,
         &[format!("<Touch {}/x/Shopper.app>", tree.display())],
     );
-    let moved = format!(
-        "{} is no product of this build: its build description makes no app there",
-        app.display()
-    );
-    assert_eq!(find(&tree, "Debug", earlier), Err(moved.clone()));
+    let moved = "Shopper.app in Xcode's folder for Debug Simulator apps was not made by this build";
+    assert_eq!(find(&tree, "Debug", earlier), Err(moved.into()));
     // Asked the same again, a null build: still that description, still not its product.
     describe(
         &tree,
         B,
         &[format!("<Touch {}/x/Shopper.app>", tree.display())],
     );
-    assert_eq!(find(&tree, "Debug", earlier), Err(moved));
+    assert_eq!(find(&tree, "Debug", earlier), Err(moved.into()));
     // The last line decides: back to the first description, appended again.
     describe(&tree, A, &[here]);
     assert_eq!(find(&tree, "Debug", later), Ok(app.clone()));
     // Another configuration's folder is another's.
     assert!(find(&tree, "Release", earlier).is_err());
-    fs::create_dir_all(products.join("Other.app")).unwrap();
+    // Another scheme's app, built here before: each build's own is its product.
+    let other = products.join("Other.app");
+    let there = format!("<Touch {}>", other.display());
+    fs::create_dir_all(&other).unwrap();
+    assert_eq!(find(&tree, "Debug", later), Ok(app.clone()));
+    describe(&tree, C, std::slice::from_ref(&there));
+    assert_eq!(find(&tree, "Debug", later), Ok(other));
+    // One scheme that makes both has no one product.
+    describe(&tree, D, &[format!("<Touch {}>", app.display()), there]);
     assert_eq!(
         find(&tree, "Debug", earlier),
-        Err(format!(
-            "the build left more than one .app in {}",
-            products.display()
-        ))
+        Err(
+            "this scheme builds 2 apps, Other.app and Shopper.app; pass a scheme that builds one"
+                .into()
+        )
     );
+    // With no build in the tree since the start, the scheme is not blamed for an earlier one's app.
+    let unread = find(&tree, "Debug", later + 2 * hour).unwrap_err();
+    let two = "there are 2 apps, Other.app and Shopper.app, and which of them this build made could not be read (";
+    assert!(unread.starts_with(two), "{unread}");
 }
 
 /// The description is read only when it is the one this build used: a build ran in the tree since the start (its

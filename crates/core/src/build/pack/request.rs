@@ -8,7 +8,9 @@
 //! another account or Mac with the same tools and settings computes the same key. A tool upgraded in place under the
 //! same `PATH` moves nothing.
 
-use super::super::BuildRequest;
+use super::super::{admit, envfile, BuildRequest};
+use super::Wanted;
+use crate::buildcache::{AgentArgs, BuildCache};
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::fs;
@@ -74,6 +76,38 @@ fn unkeyed(name: &OsString) -> bool {
         Some(prefix) => name.starts_with(prefix),
         None => name == *u,
     })
+}
+
+/// Ends the digest of a build admitted beside its user's `/tmp/envfile`. No other digest ends so (hex), and no pack is
+/// kept under one (`Lane::keep`), so the lookup finds none.
+pub(super) const BESIDE_ENVFILE: &str = "-envfile";
+
+/// The agent's arguments as the build takes them with the request's digest, or the runner's refusal, since no pack
+/// answers a build it refuses; and the log's line when another user's `/tmp/envfile` was waited for first.
+pub(super) async fn admitted(
+    req: &BuildRequest,
+    cache: &BuildCache,
+    wanted: &Wanted,
+) -> (
+    Option<String>,
+    Result<(AgentArgs, String), (&'static str, String)>,
+) {
+    let path = cache.envfile.as_ref();
+    let waited = match path {
+        Some(path) => envfile::wait(path, cache.uid, wanted.envfile_wait).await,
+        None => None,
+    };
+    let admitted = admit(req, cache)
+        .map(|(agent, _)| {
+            let xcconfig = agent.xcconfig_text(&[]);
+            let mut asked = digest(req, xcconfig.as_deref(), &wanted.environment, &cache.home);
+            if path.is_some_and(|p| envfile::check(p, cache.uid) == Ok(envfile::Seen::Own)) {
+                asked.push_str(BESIDE_ENVFILE);
+            }
+            (agent, asked)
+        })
+        .map_err(|((reason, why), _)| (reason.as_str(), why));
+    (waited, admitted)
 }
 
 /// The digest of `req`, the build's copy of the agent's xcconfig and the process's `environment`, each value with the

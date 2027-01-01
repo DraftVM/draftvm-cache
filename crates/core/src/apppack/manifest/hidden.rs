@@ -5,7 +5,8 @@
 //! `ignored_under`):
 //! every one under the recipe's folders is a row, and outside them every one with a native source's extension, since
 //! an xcconfig is no node of a build database and nothing else would see it; the build's own output folders are left
-//! out, and what is installed is keyed by its markers (`extras`) and CocoaPods' generated xcconfigs and projects.
+//! out, and so are clang's compile records (`hidden/compile_record.rs`); what is installed is keyed by its markers (`extras`) and
+//! CocoaPods' generated xcconfigs and projects.
 
 use super::{check_path, hashed, on_disk, Manifest, Row};
 use std::collections::{BTreeMap, BTreeSet};
@@ -157,6 +158,14 @@ pub(in crate::apppack) struct Reads<'a> {
 /// in that output folder.
 const AUTOLINKING: &str = "generated/autolinking/autolinking.json";
 
+/// The folder React Native's codegen writes in, when `path` (a keyed input's) is the file `use_native_modules!` leaves
+/// in it: an iOS folder's `build/generated`.
+pub(in crate::apppack) fn generated(path: &str) -> Option<&str> {
+    let ios_build = path.strip_suffix(AUTOLINKING)?.strip_suffix('/')?;
+    let whole = ios_build == BUILD || ios_build.ends_with("/build");
+    whole.then(|| &path[..ios_build.len() + "/generated".len()])
+}
+
 /// True for a path at or under a folder named `build`: there only a native source is an input.
 pub(in crate::apppack) fn built(path: &str) -> bool {
     path.split('/').any(|c| c == BUILD)
@@ -219,6 +228,7 @@ fn ignored_within(
         .paths
         .into_iter()
         .filter(|p| manifest.row(p).is_none() && !held(p))
+        .filter(|p| (reads.native)(p) || !is_compile_record(&manifest.root, p))
         .collect();
     #[cfg(test)]
     WORK.set((WORK.get().0, WORK.get().1 + unheld.len()));
@@ -371,8 +381,10 @@ impl Found<'_> {
     }
 }
 
+mod compile_record;
 mod ignored;
-pub(in crate::apppack) use ignored::Ignored;
+use compile_record::is_compile_record;
+pub(in crate::apppack) use {compile_record::fuzz_compile_record, ignored::Ignored};
 
 #[cfg(test)]
 mod tests;

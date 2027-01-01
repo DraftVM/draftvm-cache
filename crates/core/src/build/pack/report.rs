@@ -49,6 +49,8 @@ pub(crate) enum PackReport {
     /// A hit: the pack's app runs on the device and no `xcodebuild` ran.
     Served {
         key: String,
+        /// The digest of the native inputs in the key, which the fill behind the hit asks by; in no answer.
+        native: String,
         since: Provenance,
         started: Started,
         /// How long this lane's last incremental build that compiled something took (`times::Prepared::keep`), the

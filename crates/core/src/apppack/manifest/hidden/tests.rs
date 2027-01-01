@@ -289,3 +289,68 @@ fn more_ignored_files_and_folders_than_the_bound_to_look_through_are_refused() {
     // The folders git listed alone are past this one: the walk stops there, before the Pods.
     assert!(within(4).is_err());
 }
+
+/// A compile record of `m.c`.
+const M_C: &str = "{ \"directory\": \"/w\", \"file\": \"m.c\", \"arguments\": [\"clang\"]},\n";
+
+#[test]
+fn compile_records_are_no_rows_and_count_toward_the_bound() {
+    let repo = Repo::new("hd-records");
+    repo.write(".gitignore", "gen/\n");
+    repo.commit();
+    for n in 0..3 {
+        repo.write(&format!("gen/m.c.000{n}.json"), M_C);
+    }
+    repo.write("gen/m.c.0003.json", "{}");
+    let manifest = Manifest::of_checkout(&repo.dir).expect("a checkout");
+    let (whole, outputs) = (dirs(&[""]), dirs(&[]));
+    let listing = Ignored::of(&manifest).expect("the listing");
+    let within = |max| {
+        let reads = Reads {
+            whole: &whole,
+            outputs: &outputs,
+            native,
+            also: |_| false,
+        };
+        let rows = ignored_within(&manifest, &listing, &reads, &|_| false, max, 1000)?;
+        Ok(paths(&rows).join(" "))
+    };
+    assert_eq!(within(4), Ok("gen/m.c.0003.json".to_string()));
+    let refused = "more than 3 ignored files that the key reads".to_string();
+    assert_eq!(within(3), Err(refused));
+    // One past the bound a record is read to is a row; one at it is none.
+    let long = |len: usize| {
+        let text = |pad| {
+            format!("{{ \"directory\": \"/w\", \"file\": \"n.c\", \"arguments\": [\"{pad}\"]}},\n")
+        };
+        text("a".repeat(len - text(String::new()).len()))
+    };
+    repo.write("gen/n.c.0001.json", &long(1 << 20));
+    repo.write("gen/n.c.0002.json", &long((1 << 20) + 1));
+    let rows = "gen/m.c.0003.json gen/n.c.0002.json".to_string();
+    assert_eq!(within(6), Ok(rows));
+}
+
+/// Where the ignore rule names the files, git lists their folder and each of them: one is read and counted once.
+#[test]
+fn a_compile_record_git_lists_twice_counts_once() {
+    let repo = Repo::new("hd-records-twice");
+    repo.write(".gitignore", "*.json\n");
+    repo.commit();
+    for n in 0..3 {
+        repo.write(&format!("gen/m.c.000{n}.json"), M_C);
+    }
+    let manifest = Manifest::of_checkout(&repo.dir).expect("a checkout");
+    let (whole, outputs) = (dirs(&[""]), dirs(&[]));
+    let listing = Ignored::of(&manifest).expect("the listing");
+    let reads = Reads {
+        whole: &whole,
+        outputs: &outputs,
+        native,
+        also: |_| false,
+    };
+    let within = |max| ignored_within(&manifest, &listing, &reads, &|_| false, max, 1000);
+    assert_eq!(paths(&within(3).expect("within 3")), Vec::<String>::new());
+    // With no row beside them the records alone are past the bound.
+    assert!(within(2).is_err());
+}

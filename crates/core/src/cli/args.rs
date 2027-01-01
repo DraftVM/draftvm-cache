@@ -45,7 +45,7 @@ fn home_from(home: Option<PathBuf>) -> Result<PathBuf, String> {
 }
 
 /// The cache root, `--root`'s or the default under the home: refused, as the home is, when its prefix maps
-/// (`<root>/spm=/^spm` and the build folder's `<root>/derived/<lane>/<app>/<xcode build>/SourcePackages=/^packages`)
+/// (`<root>/spm/<lane>=/^spm` and the build folder's `<root>/derived/<lane>/<app>/<xcode build>/SourcePackages=/^packages`)
 /// cannot carry it. Both verbs build their `BuildCache` through this.
 pub(super) fn root(root: PathBuf) -> Result<PathBuf, String> {
     mappable(

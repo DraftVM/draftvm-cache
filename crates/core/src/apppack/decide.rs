@@ -3,7 +3,7 @@
 //! read outside the key is as it was. Anything else is a miss that says why, or off.
 
 use super::key::{keyed, Keyed};
-use super::manifest::{Manifest, Mode, Row};
+use super::manifest::{generated, Manifest, Mode, Row};
 use super::store::{self, Entry, Head, Held, Record};
 use super::{learned, AppPacks, Changed, Decision, Destination, Miss, Pack, PackOff, Request};
 use std::collections::BTreeSet;
@@ -29,8 +29,12 @@ impl AppPacks {
         };
         // Before the build: what its record asks the folders on the way to the keyed inputs for.
         let files = keyed.inputs.iter().filter(|r| r.mode != Mode::Gitlink);
-        let folders =
+        let mut folders =
             learned::Folders::of(&manifest.root, files.map(|r| manifest.root.join(&r.path)));
+        // And what the folders codegen writes in during the build hold.
+        for made in keyed.inputs.iter().filter_map(|r| generated(&r.path)) {
+            folders.codegen(&manifest.root.join(made));
+        }
         self.remember(&keyed.key, &manifest.root, folders);
         if req.always {
             return Decision::Always { key: keyed.key };

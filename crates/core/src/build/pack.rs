@@ -4,6 +4,7 @@
 //! cannot be asked, a store that cannot be opened. A build holds its kept tree from before xcodebuild until its
 //! product is copied out and recorded (`build/tree.rs`, which states the lock order).
 
+mod built_at;
 mod fill;
 mod join;
 mod keep;
@@ -16,13 +17,13 @@ mod report;
 mod request;
 mod times;
 
-use super::{admit, envfile, run_holding, tree, BuildRequest, BuildResult, LOG};
+use super::{cut, run_holding, tree, BuildRequest, BuildResult, LOG};
 use crate::apppack::checks::{self, Product};
 use crate::apppack::device::simctl::{Simctl, Udid};
 use crate::apppack::device::{Bundle, Failed, Hashes, Started};
 use crate::apppack::{Decision, Miss, Pack, PackKey};
 use crate::buildcache::{BuildCache, Env};
-pub(crate) use fill::{fill, fills, uncached, Filled};
+pub(crate) use fill::{fill, fills, uncached, Filled, Unbuilt, START_AFTER};
 use lane::Lane;
 use notes::Notes;
 pub(crate) use report::{pack_line, NotStarted, PackReport, Packed, Why};
@@ -59,6 +60,8 @@ pub(crate) struct Wanted {
     pub environment: Vec<(OsString, OsString)>,
     /// How long a build waits for another build of its kept tree before it gives up (`TREE_WAIT`).
     pub tree_wait: Duration,
+    /// How long a build waits for another user's `/tmp/envfile` to go; the `build` verb waits none.
+    pub envfile_wait: Duration,
 }
 
 /// One `build`'s result: the pack's part, and the runner's when a build ran.
@@ -134,15 +137,7 @@ pub(crate) async fn run_packed(
         build: None,
         seconds: t0.elapsed().as_secs_f64(),
     };
-    // A build the runner refuses is refused there, the same way: no pack answers it. With the arguments, what
-    // the request asks beyond the native inputs (`request.rs`).
-    let admitted = admit(req, cache)
-        .map(|(agent, _)| {
-            let xcconfig = agent.xcconfig_text(&[]);
-            let asked = request::digest(req, xcconfig.as_deref(), &wanted.environment, &cache.home);
-            (agent, asked)
-        })
-        .map_err(|((reason, why), _)| (reason.as_str(), why));
+    let (waited, admitted) = request::admitted(req, cache, wanted).await;
     let lane = match &admitted {
         Ok(admitted) => Lane::ready(tools, req, app, cache, env, wanted, admitted),
         Err(refused) => Err(refused.clone()),
@@ -157,6 +152,9 @@ pub(crate) async fn run_packed(
     let lane = lane.ok();
     // A build: its kept tree first, then the key's flight, then the device (the lock order, `tree.rs`).
     let tree = tree::lock(&env.derived_data, wanted.tree_wait, echo)?;
+    let runs = admitted.is_ok();
+    todo.notes.extend(waited);
+    todo.notes.extend(cut::clear_for(runs, &env.derived_data)?);
     // Held until the product is on the device and then recorded (`keep.rs`): a second build of the key waits, then
     // finds the pack.
     let mut _flight = None;
@@ -191,8 +189,11 @@ pub(crate) async fn run_packed(
     // its bytes.
     let (held, checkout) = (Some(&tree), root.as_deref());
     let timing = times::prepare(&env.derived_data, admitted.as_ref().ok().map(|(a, _)| a));
+    built_at::keep(&env.derived_data, req, None);
     let build = run_holding(tools.xcodebuild, req, env, cache, echo, held, checkout).await?;
-    timing.keep(&env.derived_data, &build);
+    let left_built = timing.keep(&env.derived_data, &build, t0.elapsed());
+    let native = todo.key.as_ref().map(|key| key.native());
+    built_at::after(&env.derived_data, req, native, left_built);
     let mut notes = Notes {
         lines: std::mem::take(&mut todo.notes),
         log: env.derived_data.join(LOG),
@@ -200,10 +201,6 @@ pub(crate) async fn run_packed(
     };
     let (packed, device) = match (&lane, &todo.key, build.ok) {
         (_, _, false) => (Packed::Failed, None),
-        (Some(lane), Some(_), true) if lane.envfile() => {
-            let why = "react-native-config's envfile appeared during the build";
-            (Packed::Not(why.into()), None)
-        }
         (Some(lane), Some(key), true) => {
             let crashed = todo.crashed.as_deref();
             lane.keep(key, &build, (req, env), crashed, tree, &mut notes)
@@ -250,23 +247,15 @@ impl Todo {
 }
 
 impl Lane<'_> {
-    /// Whether react-native-config's envfile is there: it chose this build's environment, or may have.
-    fn envfile(&self) -> bool {
-        self.cache.envfile.as_deref().is_some_and(envfile::present)
-    }
-
     /// One lookup: the pack's app running on the device, or the build left to do.
     fn look(&self) -> Looked {
-        if self.envfile() {
-            let why = "react-native-config's envfile is there, and an app's key does not hold it";
-            return Looked::Build(Todo::off("envfile", why.into()));
-        }
         let mut crashed = None;
         let (why, key, join, notes) = match self.packs.decide(&self.request()) {
             Decision::Hit { pack } => match self.serve(&pack) {
                 Ok(started) => {
                     return Looked::Served(PackReport::Served {
                         key: pack.key.to_string(),
+                        native: pack.key.native().to_string(),
                         since: pack.from,
                         started,
                         last_edit: times::last_edit(self.kept_tree),

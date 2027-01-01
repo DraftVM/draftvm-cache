@@ -323,7 +323,14 @@ fn a_fill_that_compiled_is_no_quote() {
     let (xcodebuild, _) = rig.tools();
     let req = rig.request("Debug", &[]);
     let filled = asked_during(&rig, &rt, &cache, 3, || {
-        rt.block_on(fill(&xcodebuild, &req, &env, &cache)).unwrap()
+        rt.block_on(fill(
+            &xcodebuild,
+            &req,
+            (&env, "k"),
+            &cache,
+            std::future::ready(()),
+        ))
+        .unwrap()
     });
     match filled {
         Filled::Built(build) => assert_eq!((build.ok, build.cache.misses), (true, 3), "{build:?}"),

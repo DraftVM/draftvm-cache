@@ -2,59 +2,102 @@
 //! records no pack. It runs at the default priority: a native edit in the lane waits for it
 //! (`build/tree.rs`).
 
-use crate::build::pack::{fill, fills, uncached, Filled, Outcome, PackReport};
+use crate::build::pack::{
+    fill, fills, uncached, Filled, Outcome, PackReport, Unbuilt, START_AFTER,
+};
 use crate::build::{result_line, times, BuildRequest, Container};
 use crate::buildcache::{BuildCache, Env};
+use serde_json::{json, Value};
 use std::ffi::OsString;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
-/// The flag of the fill's own run, which only `after` passes: never in `build`'s usage.
+/// The flag of the fill's own run, its value the digest of the native inputs of the pack served, which only `start` passes: never in `build`'s
+/// usage.
 pub(super) const FILL: &str = "--fill";
 
 /// The variable a process test names its fake fill in (`signals::this_or_fake`).
 const FAKE: &str = "DRAFTVM_TEST_FILL";
 
-/// After a build's lines: when its pack was served and its lane's kept tree is to be filled (`fills`), starts the fill
-/// behind it with the build's target, `app` its resolved key; says which on `err`, `build`'s stderr, after the `pack:`
-/// line. A fill that cannot start leaves the tree empty, and the lane's next native edit builds it whole, as before.
-pub(super) fn after(
+/// A fill asked for behind a hit: why, and its pid or why it did not start.
+pub(super) struct Behind {
+    why: Unbuilt,
+    started: Result<u32, String>,
+    log: PathBuf,
+}
+
+/// When a build's pack was served and its lane's kept tree is to be filled (`fills`), starts the fill behind it with the
+/// build's target, `app` its resolved key. Before the build's lines, since `--json` says it; never waited for, so the
+/// hit pays one spawn. A fill that cannot start leaves the tree as it is, and the lane's next native edit builds what it
+/// lacks, as before.
+pub(super) fn start(
     r: &Outcome,
     (req, app): (&BuildRequest, &str),
     env: &Env,
     cache: &BuildCache,
-    err: &mut impl Write,
-) {
-    let served = matches!(r.pack, PackReport::Served { .. });
-    if !served || !fills(req, env) {
-        return;
-    }
+) -> Option<Behind> {
+    let PackReport::Served { native, .. } = &r.pack else {
+        return None;
+    };
+    let why = fills(req, env, native)?;
     let log = log_of(env, cache);
     let started = super::signals::this_or_fake(FAKE)
-        .and_then(|bin| super::signals::spawn_behind(&bin, &argv(req, app, cache), &log));
-    let line = match started {
-        Ok(child) => format!(
-            "fill: started behind the app pack (pid {}), building this lane's kept tree for its next native edit, \
-             which waits for it; its line in {}",
-            child.id(),
-            log.display()
-        ),
-        Err(e) => format!("fill: not started ({e}); this lane's next native edit builds its whole tree"),
-    };
-    // A reader gone after the `pack:` line fails this write, which is no failure of the hit (EPIPE, never a panic).
-    let _ = writeln!(err, "{line}");
+        .and_then(|bin| super::signals::spawn_behind(&bin, &argv(req, (app, native), cache), &log))
+        .map(|child| child.id())
+        .map_err(|e| e.to_string());
+    Some(Behind { why, started, log })
+}
+
+/// The `--json` line of `r`, with the fill behind it as `fill`: `reason` (`tree_empty`, `tree_behind`) and `pid`, or
+/// `error` when it did not start; no `fill` when none was asked for.
+pub(super) fn to_json(r: &Outcome, fill: Option<&Behind>) -> Value {
+    let mut line = r.to_json();
+    if let Some(fill) = fill {
+        line["fill"] = match &fill.started {
+            Ok(pid) => json!({"reason": fill.why.as_str(), "pid": pid}),
+            Err(why) => json!({"reason": fill.why.as_str(), "error": why}),
+        };
+    }
+    line
+}
+
+impl Behind {
+    /// `build`'s line on stderr, after the `pack:` line.
+    pub(super) fn line(&self) -> String {
+        let lacks = match self.why {
+            Unbuilt::Empty => "empty",
+            Unbuilt::Behind => "last built from other native inputs",
+        };
+        let when = match self.why {
+            Unbuilt::Empty => String::new(),
+            Unbuilt::Behind => format!(
+                " in {} s, unless a build comes first,",
+                START_AFTER.as_secs()
+            ),
+        };
+        match &self.started {
+            Ok(pid) => format!(
+                "fill: started behind the app pack (pid {pid}), building this lane's kept tree ({lacks}){when} for its \
+                 next native edit, which waits for a fill that builds; its line in {}",
+                self.log.display()
+            ),
+            Err(e) => format!(
+                "fill: not started ({e}); this lane's next native edit builds what its kept tree ({lacks}) lacks"
+            ),
+        }
+    }
 }
 
 /// `draftvm-fill-<xcode build>.log` beside the kept tree, with its times file and last build's: never in the tree,
-/// which a fill must find empty.
+/// which a first fill must find empty.
 fn log_of(env: &Env, cache: &BuildCache) -> PathBuf {
     let beside = env.derived_data.parent().unwrap_or(&env.derived_data);
     beside.join(format!("draftvm-fill-{}.log", cache.xcode_build))
 }
 
-/// `build`'s arguments for the fill of `req` in `cache`'s lane: the target, the key, the root and socket, `--fill`,
-/// and the agent's arguments after `--`, as given.
-fn argv(req: &BuildRequest, app: &str, cache: &BuildCache) -> Vec<OsString> {
+/// `build`'s arguments for the fill of `req` in `cache`'s lane: the target, the app's key, the root and socket, `--fill`
+/// with the pack's native inputs' digest, and the agent's arguments after `--`, as given.
+fn argv(req: &BuildRequest, (app, native): (&str, &str), cache: &BuildCache) -> Vec<OsString> {
     let (flag, path) = match &req.container {
         Container::Project(p) => ("--project", p),
         Container::Workspace(w) => ("--workspace", w),
@@ -75,6 +118,7 @@ fn argv(req: &BuildRequest, app: &str, cache: &BuildCache) -> Vec<OsString> {
         "--socket".into(),
         cache.socket.clone().into(),
         FILL.into(),
+        native.into(),
         "--".into(),
     ]);
     args.extend(req.agent_args.iter().map(OsString::from));
@@ -89,14 +133,15 @@ fn argv(req: &BuildRequest, app: &str, cache: &BuildCache) -> Vec<OsString> {
 pub(super) async fn run(
     xcodebuild: &Path,
     req: &BuildRequest,
-    env: &Env,
+    (env, native): (&Env, &str),
     cache: &BuildCache,
 ) -> io::Result<bool> {
     if let Some(why) = uncached(req, env) {
         println!("fill: not run, {why}");
         return Ok(true);
     }
-    match fill(xcodebuild, req, env, cache).await? {
+    let wait = tokio::time::sleep(START_AFTER);
+    match fill(xcodebuild, req, (env, native), cache, wait).await? {
         Filled::Skipped(why) => {
             println!("fill: not run, {why}");
             Ok(true)

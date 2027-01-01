@@ -24,7 +24,7 @@ fn cache(root: &Path, socket: PathBuf) -> BuildCache {
         developer_dir: "/Dev".into(),
         socket,
         xcode_build: XCODE_BUILD.into(),
-        envfile: Some(root.join("envfile")),
+        envfile: Some(root.join("envfile").into()),
         checkout: None,
     }
 }
@@ -190,6 +190,8 @@ async fn prepare_makes_the_lanes_directories_and_twice_returns_the_same_env() {
         first.derived_data.clone(),
         root.join("plugin/a").join(XCODE_BUILD),
         root.join("modules/a").join(XCODE_BUILD),
+        root.join("spm/a"),
+        root.join("repo/a"),
     ] {
         assert_eq!(
             fs::metadata(&dir).unwrap().permissions().mode() & 0o777,

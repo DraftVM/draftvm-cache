@@ -93,6 +93,7 @@ fn a_refused_build_is_off_for_the_runners_reason_and_clean_build_is_looked_up() 
         rig.sim.calls().is_empty(),
         "refused before the device was asked"
     );
+    assert_eq!(rig.log("a").lines().count(), 1, "{}", rig.log("a"));
     let cleaned = rig.request("Debug", &["clean", "build"]);
     assert_eq!(
         built(&rig.run("a", &cleaned, &rig.wanted())).1,
@@ -149,16 +150,13 @@ fn a_product_that_cannot_be_packed_is_not_stored_or_installed_and_says_why() {
     fs::write(products.join("Stray.app"), "").unwrap();
     assert_eq!(
         not(&rig.build("a")),
-        format!("the build left no .app in {}", products.display())
+        "the build left no app in Xcode's folder for Debug Simulator apps"
     );
     fs::remove_file(rig.bin.join("xcb-no-app")).unwrap();
     rig.flag("xcb-two-apps");
     assert_eq!(
         not(&rig.build("a")),
-        format!(
-            "the build left more than one .app in {}",
-            products.display()
-        )
+        "this scheme builds 2 apps, Other.app and Shopper.app; pass a scheme that builds one"
     );
     fs::remove_file(rig.bin.join("xcb-two-apps")).unwrap();
     fs::remove_dir_all(products.join("Other.app")).unwrap();
@@ -196,7 +194,7 @@ fn a_product_that_cannot_be_packed_is_not_stored_or_installed_and_says_why() {
     fs::remove_dir_all(products.parent().unwrap().parent().unwrap()).ok();
     let none = rig.run("a", &request, &rig.wanted());
     assert!(
-        matches!(built(&none).1, Packed::Not(why) if why.contains("the build left no .app in "))
+        matches!(built(&none).1, Packed::Not(why) if why.contains("the build left no app in Xcode's folder for Other"))
     );
 }
 
@@ -299,7 +297,7 @@ fn an_app_another_build_left_in_the_kept_tree_is_never_packed_as_this_builds() {
     };
     assert!(
         why.ends_with(
-            "Debug-iphonesimulator/Shopper.app is no product of this build: its build description makes no app there"
+            "Shopper.app in Xcode's folder for Debug Simulator apps was not made by this build"
         ),
         "{why}"
     );

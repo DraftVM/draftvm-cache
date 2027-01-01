@@ -1,6 +1,7 @@
 //! The store's invariants: absent or complete and verified, nothing overwritten, first writer wins, the index rebuilt
 //! from the directory, every step run twice ends the same.
 
+use super::files::unhex;
 use super::*;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -226,16 +227,12 @@ fn the_index_is_rebuilt_from_the_directory_and_twice_is_the_same() {
 #[test]
 fn hex_is_lowercase_two_digits_a_byte_and_reads_back() {
     assert_eq!(hex(&[0x00, 0x0f, 0xa0, 0xff]), "000fa0ff");
-    assert_eq!(files::unhex("000fa0ff"), Some(vec![0x00, 0x0f, 0xa0, 0xff]));
-    assert_eq!(
-        files::unhex("000FA0FF"),
-        None,
-        "the store writes lowercase only"
-    );
-    assert_eq!(files::unhex("abc"), None);
-    assert_eq!(files::unhex("zz"), None);
-    assert_eq!(files::unhex("+f"), None, "a sign is no digit");
-    assert_eq!(files::unhex(""), None);
+    assert_eq!(unhex("000fa0ff"), Some(vec![0x00, 0x0f, 0xa0, 0xff]));
+    assert_eq!(unhex("000FA0FF"), None, "the store writes lowercase only");
+    assert_eq!(unhex("abc"), None);
+    assert_eq!(unhex("zz"), None);
+    assert_eq!(unhex("+f"), None, "a sign is no digit");
+    assert_eq!(unhex(""), None);
 }
 
 #[test]

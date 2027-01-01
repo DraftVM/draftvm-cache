@@ -24,6 +24,8 @@ fn built(cache: CacheReport, ok: bool, seconds: f64) -> BuildResult {
         remarks: None,
         retried: None,
         restored: None,
+        envfile_read: false,
+        unpinned: false,
         boundary: std::time::SystemTime::UNIX_EPOCH,
     }
 }
@@ -135,6 +137,8 @@ fn the_json_line_is_flat_as_the_mac_drivers_read_it() {
         remarks: Some(Remarks { hits: 3, misses: 4 }),
         retried: None,
         restored: None,
+        envfile_read: false,
+        unpinned: false,
         boundary: std::time::SystemTime::UNIX_EPOCH,
     };
     assert_eq!(

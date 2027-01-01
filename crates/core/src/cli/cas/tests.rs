@@ -252,7 +252,7 @@ fn the_volume_size_is_what_df_says() {
 #[tokio::test]
 async fn a_gradle_secret_others_may_read_stops_the_start_before_the_store() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("dvw-casg-{}", std::process::id()));
+    let root = crate::tests::temp("casg");
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let secret = root.join("secret");
@@ -281,7 +281,7 @@ async fn a_gradle_secret_others_may_read_stops_the_start_before_the_store() {
 /// file of a `Save` in flight.
 #[tokio::test]
 async fn a_second_service_on_a_live_socket_is_refused_before_it_touches_the_store() {
-    let root = std::env::temp_dir().join(format!("dvw-cas-{}", std::process::id()));
+    let root = crate::tests::temp("cas-second");
     let _ = std::fs::remove_dir_all(&root);
     let store_dir = root.join("store/27B52");
     let live = Store::open(&store_dir).unwrap().0;

@@ -6,10 +6,12 @@ mod admit;
 mod changed;
 pub mod child;
 mod crashed;
+mod cut;
 pub mod envfile;
 mod line;
 mod log;
 pub(crate) mod pack;
+pub(crate) mod packages;
 mod recover;
 mod spawn;
 mod tree;
@@ -18,8 +20,7 @@ pub(crate) use tree::TREE_WAIT;
 
 use crate::apppack::flight::Flight;
 use crate::buildcache::{
-    drop_unread_tree_cache, report, uncached, yield_defaults, AgentArgs, BuildCache, CacheWanted,
-    Env,
+    drop_unread_tree_cache, report, uncached, AgentArgs, BuildCache, CacheWanted, Env,
     Reason::{self, EnvfileRefused},
     StoredDefault, DSYM, REMARKS, UNREAD_TREE_CACHE,
 };
@@ -191,13 +192,15 @@ pub(crate) async fn run_holding(
         Ok(admitted) => admitted,
         Err((refusal, overridden)) => return refuse_build(&log, refusal, env, overridden, echo),
     };
-    let mut off = (req.cache == CacheWanted::Off)
-        .then_some(Reason::CacheOffRequested)
-        .or(env.off);
+    let mut off = req.cache.off().or(env.off);
     let before = match env.socket {
         Some(_) => cache.counts().await,
         None => None,
     };
+    let envfile = cache.envfile.clone();
+    let envfile = envfile
+        .map(|p| envfile::Watch::start(p, cache.uid))
+        .transpose()?;
     // Without the counts before it, this build's hits cannot be told from the next one's: it runs uncached. Counts
     // from another Xcode's service are another store's, which `prepare` may not have read: uncached too.
     let refuse = match &before {
@@ -241,6 +244,7 @@ pub(crate) async fn run_holding(
     } else {
         Before::default()
     };
+    let packages = packages::before(req, env)?;
     let (t0, started) = (Instant::now(), SystemTime::now());
     let ok = xcodebuild.spawn(&first, false).await?;
     // Only one holds: a remembered crash is the build's reason to run uncached (`crashed::ask`).
@@ -256,7 +260,7 @@ pub(crate) async fn run_holding(
     {
         note(&log, n)?;
     }
-    if archives_without_dsym(&agent, &first) {
+    if archives_without_dsym(req, &agent, &first) {
         note(&log, NO_DSYM)?;
     }
     let last = match cached {
@@ -283,16 +287,16 @@ pub(crate) async fn run_holding(
         from,
     } = last;
     off = cache_off.or(off);
-    // Once, after the last xcodebuild: it covers the first run and the rebuild alike, and a file that appeared in the
-    // first run costs only that rebuild, a caching failure's rare path, rather than a second check.
-    if let Some(Err(why)) = cache
-        .envfile
-        .as_deref()
-        .map(|p| envfile::during(p, cache.uid))
-    {
-        note(&log, &why)?;
-        (ok, off) = (false, Some(EnvfileRefused));
-    }
+    let unpinned = packages::chosen(req, env, packages, &log)?;
+    // After the last xcodebuild: one watch covers the first run and the rebuild alike.
+    let envfile_read = match envfile.map(envfile::Watch::end) {
+        Some(Err(why)) => {
+            note(&log, &why)?;
+            (ok, off) = (false, Some(EnvfileRefused));
+            true
+        }
+        seen => seen == Some(Ok(envfile::Seen::Own)),
+    };
     let seconds = t0.elapsed().as_secs_f64();
     let after = if cached { cache.counts().await } else { None };
     if cached && after.is_none() && off.is_none() {
@@ -329,6 +333,8 @@ pub(crate) async fn run_holding(
         remarks,
         retried,
         restored: restore.counts,
+        envfile_read,
+        unpinned,
         boundary: restore.at,
     })
 }
@@ -374,10 +380,10 @@ fn rebuild_reason(log: &str) -> Option<Reason> {
 }
 
 /// True when the agent archives and our `DSYM` setting reaches xcodebuild, the agent having set none of its own.
-fn archives_without_dsym(agent: &AgentArgs, env: &Env) -> bool {
+fn archives_without_dsym(req: &BuildRequest, agent: &AgentArgs, env: &Env) -> bool {
     agent.actions().any(|a| a == "archive")
         && !agent.xcconfig_sets(DSYM)
-        && yield_defaults(env.settings.clone(), agent)
+        && spawn::passed(req, agent, env.settings.clone())
             .iter()
             .any(|(k, _)| k == DSYM)
 }

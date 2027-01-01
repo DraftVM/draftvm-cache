@@ -16,12 +16,17 @@ struct Seen {
 
 /// For the agent's `args`, a cached build and then a `--cache off` one.
 async fn builds(r: &Rig, args: &[&str]) -> Vec<Seen> {
+    builds_of(r, "Debug", args).await
+}
+
+async fn builds_of(r: &Rig, configuration: &str, args: &[&str]) -> Vec<Seen> {
     let off = r.cache.prepare("app", CacheWanted::Off).await.unwrap();
     let mut out = Vec::new();
     for (env, cache) in [(r.env(true), CacheWanted::On), (off, CacheWanted::Off)] {
         r.plan(&env, &["0 now done"]);
         let req = BuildRequest {
             cache,
+            configuration: configuration.into(),
             ..r.request(args)
         };
         let res = run(Path::new(FAKE), &req, &env, &r.cache, false)
@@ -57,6 +62,24 @@ async fn a_build_skips_the_dsym_cached_or_not() {
     for seen in builds(&r, &["build"]).await {
         assert_eq!(seen.given, ["DEBUG_INFORMATION_FORMAT=dwarf"]);
         assert!(seen.overridden.is_empty(), "{:?}", seen.overridden);
+    }
+}
+
+/// Outside Debug the project decides: a Release script that sends the dSYM to a crash reporter fails without one,
+/// and an archive then says nothing.
+#[tokio::test]
+async fn only_a_debug_configuration_goes_without_a_dsym() {
+    let r = Rig::new("dsym-release").await;
+    for (configuration, skips) in [
+        ("Release", false),
+        ("Production", false),
+        ("Debug Staging", true),
+        ("debug", true),
+    ] {
+        for seen in builds_of(&r, configuration, &["archive"]).await {
+            assert_eq!(seen.given.len(), usize::from(skips), "{configuration}");
+            assert_eq!(seen.notes.len(), usize::from(skips), "{configuration}");
+        }
     }
 }
 

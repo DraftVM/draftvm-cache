@@ -1,7 +1,7 @@
 //! What a build landed before its install is there for its record and for its `--build always` replace: the reaper's
 //! ages are wall clock, so a Mac asleep through an install outlasts its grace; another build's reaper may take a blob
-//! in between, and this build's own runs only after its replace. The launch held at a gate (`after_launch.rs`'
-//! `HOLD`) is where the clock jumps.
+//! in between, while this build's own runs beside the launch sparing its snapshot, landed blobs and key
+//! (`AppPacks::reap_for_build`). The launch held at a gate (`after_launch.rs`' `HOLD`) is where the clock jumps.
 
 use super::after_launch::{wait_for, HOLD};
 use super::shared::{on_device, run_with, wrapped_simctl};
@@ -20,8 +20,9 @@ fn age(dir: &Path) {
 }
 
 /// `--build always` over a held pack of another product, on a Mac whose clock passes the reaper's grace during the
-/// launch: the replace runs before this build's reaper, so the copy and the blobs it names are there for it, and the
-/// next plain build is a hit of this product, the one the device holds.
+/// launch: this build's reaper spares its copy, landed blobs and held key while running beside the launch, so the copy
+/// and the blobs it names are there for the replace, and the next plain build is a hit of this product, the one the
+/// device holds.
 #[test]
 fn a_build_always_whose_landed_files_age_past_the_grace_during_its_launch_still_replaces_the_pack()
 {
@@ -51,6 +52,54 @@ fn a_build_always_whose_landed_files_age_past_the_grace_during_its_launch_still_
         "{}",
         pack_line(&run.pack, 0)
     );
+    served(&rig.build("a"));
+    assert_eq!(on_device(&d), replaced);
+}
+
+/// The same clock jump during `install` (before `reap_for_build` wakes for the launch): every blob and snapshot is
+/// already past the grace when this build's own reaper runs beside the launch, so the test deterministically proves
+/// `reap_for_build` both ran (reaping a planted stale blob and snapshot) and spared this build's own aged copy and
+/// landed blobs for the replace (eviction-pressure sparing of `spare.key` at `max_bytes = 0` is pinned in
+/// `apppack::store::reap::tests`).
+#[test]
+fn a_build_always_whose_files_age_during_install_still_replaces_the_pack_when_reaper_runs_beside_launch(
+) {
+    let rig = Rig::new("bp-after-install-aged");
+    assert_eq!(built(&rig.build("a")).1, &Packed::Stored);
+    let replaced = [thin(ARM64_LE), b"-replaced".to_vec()].concat();
+    fs::write(rig.bin.join("product-binary"), &replaced).unwrap();
+    let stale_blob = rig.root.join("apps/v1/blobs").join("0".repeat(64));
+    fs::write(&stale_blob, b"stale").unwrap();
+    let stale_snap = rig.root.join("apps/v1/tmp/snap-stale-0");
+    fs::create_dir_all(&stale_snap).unwrap();
+    let simctl = wrapped_simctl(
+        &rig,
+        "simctl-hold-install",
+        super::beside_launch::HOLD_INSTALL,
+    );
+    let (_, plutil) = rig.tools();
+    let d = rig.sim.dir.clone();
+    fs::write(d.join("hold-install"), "").unwrap();
+    let always = Wanted {
+        always: true,
+        ..rig.wanted()
+    };
+    let run = std::thread::scope(|s| {
+        let run = s.spawn(|| run_with(&rig, "a", &always, simctl.clone(), &plutil));
+        wait_for(&d.join("installing"), "the build's install");
+        age(&rig.root.join("apps/v1/blobs"));
+        age(&rig.root.join("apps/v1/tmp"));
+        age(&rig.root.join("apps/v1/keys"));
+        fs::write(d.join("go"), "").unwrap();
+        run.join().unwrap()
+    });
+    assert_eq!(
+        built(&run).1,
+        &Packed::Stored,
+        "{}",
+        pack_line(&run.pack, 0)
+    );
+    assert!(!stale_blob.exists() && !stale_snap.exists());
     served(&rig.build("a"));
     assert_eq!(on_device(&d), replaced);
 }

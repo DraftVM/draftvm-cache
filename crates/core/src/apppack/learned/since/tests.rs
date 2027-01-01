@@ -74,6 +74,8 @@ fn a_link_counts_by_itself_and_by_what_it_leads_to() {
         if stamp_of(&link) > stamp_of(&target) {
             break;
         }
+        // Linux's clock for files moves in ticks of milliseconds.
+        std::thread::sleep(Duration::from_millis(5));
     }
     let made = stamp_of(&link);
     assert!(made > stamp_of(&target));

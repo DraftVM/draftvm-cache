@@ -51,14 +51,17 @@ fn sweep_at(apps: &Path, now: SystemTime) -> usize {
             _ => false,
         };
         let gone = match kind {
-            // Taken and dropped: the drop removes the file.
-            "lock" => left.exists() && matches!(flight::lock(&lock, Duration::ZERO), Ok(Some(_))),
+            // Taken without O_CREAT and dropped (the drop removes the file): a live holder dropping its lock between
+            // our directory read and open never causes a phantom lock to be created and counted.
+            "lock" => matches!(flight::try_lock_existing(&lock), Ok(Some(_))),
             "staging" | "tmp" if dir.ends_with("devices") => {
-                under_lock(&|| match fs::symlink_metadata(&left) {
-                    Ok(m) if m.is_dir() => fs::remove_dir_all(&left).is_ok(),
-                    Ok(_) => fs::remove_file(&left).is_ok(),
-                    Err(_) => false,
-                })
+                // Skip taking `<udid>.lock` if `Devices::recorded` already cleared the entry between listing and sweep.
+                fs::symlink_metadata(&left).is_ok()
+                    && under_lock(&|| match fs::symlink_metadata(&left) {
+                        Ok(m) if m.is_dir() => fs::remove_dir_all(&left).is_ok(),
+                        Ok(_) => fs::remove_file(&left).is_ok(),
+                        Err(_) => false,
+                    })
             }
             // A device's record, unused for long: most likely the device is gone.
             "" if dir.ends_with("devices") && unused_for(&left, now, DEVICE_AGE) => {

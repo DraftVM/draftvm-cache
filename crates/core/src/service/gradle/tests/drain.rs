@@ -40,17 +40,16 @@ async fn a_request_held_across_a_stop_is_answered_and_the_listener_closes() {
     // never fills: a listener left open would take each into its backlog until the 60 s drain ends. Tried for up to 10 s, since a child another test forks holds a copy of the
     // listening socket until its exec, and the socket closes only with the last copy (in the whole suite at load 9,
     // 20 tries 10 ms apart failed once in four runs).
-    let mut refused = None;
+    // A connect the closing listener had queued is reset instead, and says nothing of the next.
+    let mut last = None;
     for _ in 0..100 {
-        match TcpStream::connect(r.addr).await {
-            Err(e) => {
-                refused = Some(e.kind());
-                break;
-            }
-            Ok(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+        last = TcpStream::connect(r.addr).await.err().map(|e| e.kind());
+        if last == Some(std::io::ErrorKind::ConnectionRefused) {
+            break;
         }
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert_eq!(refused, Some(std::io::ErrorKind::ConnectionRefused));
+    assert_eq!(last, Some(std::io::ErrorKind::ConnectionRefused));
     // Absence for 300 ms can only pass early on a slow host, never fail: the drain is 60 s.
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(

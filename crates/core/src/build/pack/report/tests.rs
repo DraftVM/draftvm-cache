@@ -43,6 +43,7 @@ fn changed(names: &[&str], more: usize) -> Changed {
 fn a_hit_says_what_was_served_and_that_no_xcodebuild_ran() {
     let installed = PackReport::Served {
         key: KEY.into(),
+        native: "n".into(),
         since: since(240_000),
         started: started(Some(912), 349),
         last_edit: Some(Duration::from_millis(14_490)),
@@ -57,6 +58,7 @@ fn a_hit_says_what_was_served_and_that_no_xcodebuild_ran() {
     );
     let held = PackReport::Served {
         key: KEY.into(),
+        native: "n".into(),
         since: since(59_999),
         started: started(None, 251),
         last_edit: None,
@@ -215,6 +217,7 @@ fn an_age_is_whole_seconds_minutes_hours_then_days() {
     }
     let later = PackReport::Served {
         key: KEY.into(),
+        native: "n".into(),
         since: Provenance {
             lane: "b".into(),
             at_unix_ms: NOW + 5_000,

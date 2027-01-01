@@ -14,16 +14,20 @@ mod changed;
 mod checkout;
 mod compiler_crash;
 mod crash_memory;
+mod cut;
 mod diagnostics;
 mod dsym;
 mod envfile;
 mod fallback;
+mod lift;
 mod mark;
 mod module_cache;
+mod packages;
 mod passed;
 mod rebuild;
 mod restoring;
 mod touch;
+mod unlock;
 mod xcconfig;
 
 const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/fake-xcodebuild.sh");
@@ -48,7 +52,7 @@ impl Rig {
             developer_dir: "/Dev".into(),
             socket: service.socket.clone(),
             xcode_build: XCODE_BUILD.into(),
-            envfile: Some(root.join("envfile")),
+            envfile: Some(root.join("envfile").into()),
             checkout: None,
         };
         Rig {
@@ -60,7 +64,7 @@ impl Rig {
 
     /// The lane's envfile path, which `new` sets.
     fn envfile(&self) -> &Path {
-        self.cache.envfile.as_deref().unwrap()
+        &self.cache.envfile.as_ref().unwrap().path
     }
 
     /// Stops the service: its counts can no longer be read.

@@ -280,3 +280,36 @@ fn a_held_lock_is_not_taken_by_the_deadline_and_a_refused_one_counts_as_taken() 
         .unwrap();
     assert!(locked_by(&reader, Instant::now()));
 }
+
+/// `try_lock_existing` never creates a missing lock file, skips held locks and hostile symlinks/FIFOs/directories
+/// without blocking, and takes and removes an unlocked regular leftover (`leftovers::sweep`).
+#[test]
+fn try_lock_existing_never_creates_a_missing_file_and_takes_only_a_free_leftover() {
+    use std::os::unix::fs::symlink;
+    let locks = locks("flight-existing");
+    let path = locks.join("dead.lock");
+    assert!(try_lock_existing(&path).unwrap().is_none());
+    assert!(!path.exists(), "missing lock file was created");
+    let held = lock(&path, Duration::ZERO).unwrap().expect("held");
+    assert!(try_lock_existing(&path).unwrap().is_none(), "held");
+    assert!(path.exists());
+    drop(held);
+    assert!(!path.exists());
+    assert!(try_lock_existing(&path).unwrap().is_none());
+    assert!(!path.exists(), "removed lock file was recreated");
+    let target = locks.join("outside.txt");
+    fs::write(&target, "keep").unwrap();
+    let link = locks.join("link.lock");
+    symlink(&target, &link).unwrap();
+    assert!(try_lock_existing(&link).unwrap().is_none(), "symlink");
+    assert!(target.exists() && fs::symlink_metadata(&link).is_ok());
+    let fifo = locks.join("fifo.lock");
+    crate::tests::sys::mkfifo(&fifo);
+    assert!(try_lock_existing(&fifo).unwrap().is_none(), "fifo");
+    let dir = locks.join("dir.lock");
+    fs::create_dir(&dir).unwrap();
+    assert!(try_lock_existing(&dir).unwrap().is_none(), "dir");
+    fs::write(&path, "").unwrap();
+    assert!(try_lock_existing(&path).unwrap().is_some(), "dead leftover");
+    assert!(!path.exists(), "leftover lock was removed on drop");
+}

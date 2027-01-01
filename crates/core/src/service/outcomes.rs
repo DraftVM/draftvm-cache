@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 pub const CACHE_STATUSES: [&str; 4] = ["hit", "partial", "miss", "off"];
 pub(super) const PACK_STATUSES: [&str; 5] = ["hit", "miss", "none", "replayed", "off"];
 /// Any other counts as `other`.
-pub(super) const PACK_REASONS: [&str; 23] = [
+pub(super) const PACK_REASONS: [&str; 22] = [
     "no_pack",
     "inputs_changed",
     "learned_changed",
@@ -25,7 +25,6 @@ pub(super) const PACK_REASONS: [&str; 23] = [
     "xcconfig_refused",
     "args_refused",
     "envfile_refused",
-    "envfile",
     "product_invalid",
     "device_busy",
     "install_failed",

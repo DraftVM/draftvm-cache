@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Mutex;
 
-/// The app is launched and watched, and the record's reads are done (beside the launch, or after the start when it
-/// ended before one) but its write has not begun (`keep.rs`).
+/// The app is launched and watched, and the record's reads and clean-up are done (beside the launch, or after the
+/// start when it ended before one) but its write has not begun (`keep.rs`).
 pub(super) const LAUNCHED: &str = "keep: launched, before the record";
 
 /// What a planted pause runs when its point is reached: typically "say so, then wait to be let go".

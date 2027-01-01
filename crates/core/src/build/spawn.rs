@@ -1,20 +1,21 @@
 //! One xcodebuild of the runner (`run`): its arguments, the environment it inherits and the process, its output into
 //! the build's log; and the container's folder it runs in, which the agent's relative paths are read from.
 
-use super::log::copy;
-use super::{child, BuildRequest};
+use super::log::{copy, start};
+use super::packages::{self, PINNED};
+use super::{child, cut, BuildRequest};
 use crate::apppack::flight::Flight;
 use crate::buildcache::{
-    merge_swift_flags, yield_defaults, AgentArgs, Env, ENV_XCCONFIG, XCCONFIG_OPTION,
+    merge_swift_flags, yield_defaults, AgentArgs, Env, DSYM, ENV_XCCONFIG, XCCONFIG_OPTION,
 };
 use std::ffi::OsString;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// `[actions] -project|-workspace <p> -scheme -configuration -destination`, then `env.args`, the agent's other
-/// arguments and the build's copy of its xcconfig, and the settings last, the agent's `OTHER_SWIFT_FLAGS` merged into
+/// `[actions] -project|-workspace <p> -scheme -configuration -destination`, then `env.args` (less the two
+/// options that pin the packages' versions where those are Xcode's to choose, `packages`), the agent's other arguments and the build's copy of its xcconfig, and the settings last, the agent's `OTHER_SWIFT_FLAGS` merged into
 /// ours and a default it set left to it.
 fn argv(req: &BuildRequest, agent: &AgentArgs, env: &Env, xcconfig: Option<&Path>) -> Vec<String> {
     let (flag, path) = req.container.flag_and_path();
@@ -29,15 +30,36 @@ fn argv(req: &BuildRequest, agent: &AgentArgs, env: &Env, xcconfig: Option<&Path
     ] {
         v.extend([k.to_string(), x.clone()]);
     }
-    v.extend(env.args.iter().cloned());
+    let free = packages::free(req, env);
+    let ours = env.args.iter();
+    v.extend(
+        ours.filter(|a| !(free && PINNED.contains(&a.as_str())))
+            .cloned(),
+    );
     v.extend(agent.rest().map(String::from));
     if let Some(p) = xcconfig {
         v.extend([XCCONFIG_OPTION.to_string(), p.display().to_string()]);
     }
     let settings = merge_swift_flags(&env.settings, agent.swift_flags.as_deref());
-    let settings = yield_defaults(settings, agent);
+    let settings = passed(req, agent, settings);
     v.extend(settings.iter().map(|(k, x)| format!("{k}={x}")));
     v
+}
+
+/// `settings` without the defaults that are not this build's: those the agent sets, and no dSYM outside a Debug
+/// configuration: a Release script that sends it to a crash reporter fails without one, and skipping it saved a
+/// small app's build nothing that showed. Xcode's own template writes none
+/// in Debug either.
+pub(super) fn passed(
+    req: &BuildRequest,
+    agent: &AgentArgs,
+    settings: Vec<(String, String)>,
+) -> Vec<(String, String)> {
+    let mut kept = yield_defaults(settings, agent);
+    if !req.configuration.to_ascii_lowercase().contains("debug") {
+        kept.retain(|(k, _)| k != DSYM);
+    }
+    kept
 }
 
 /// What each xcodebuild of one build takes but its table: the program (a parameter so the tests run a fake), the
@@ -67,22 +89,27 @@ impl Xcodebuild<'_> {
                 None => cmd.env_remove(name),
             };
         }
-        let mut file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .append(append)
-            .truncate(!append)
-            .open(self.log)?;
+        let mut file = start(self.log, append)?;
         let echo = self.echo;
+        let tree = env.derived_data.clone();
         tokio::task::spawn_blocking(move || {
             let (mut out, w) = crate::one_spawn::pipe()?;
             cmd.stdin(Stdio::null()).stdout(w.try_clone()?).stderr(w);
+            let begun = cut::begin(&tree)?;
             // In its own process group, recorded, so a stop signal reaches it and its tools.
-            let mut child = child::BUILD.spawn(&mut cmd)?;
+            let mut child = match child::BUILD.spawn(&mut cmd) {
+                Ok(child) => child,
+                Err(e) => {
+                    begun.never_ran();
+                    return Err(e);
+                }
+            };
             drop(cmd); // the command holds the pipe's write ends: the read sees EOF only once they are closed
             let copied = copy(&mut out, &mut file, echo);
             drop(out); // a copy that failed (a closed stdout) must not leave xcodebuild blocked on a full pipe
             let status = child.wait();
+            // Before `reaped`, after which a stop ends this process.
+            begun.end(&status);
             child::BUILD.reaped();
             // A stopped build failed because it was stopped, not for a reason in its log: `run` must not read the log
             // for a cache failure, delete the plugin store or rebuild.

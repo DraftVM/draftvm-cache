@@ -1,5 +1,6 @@
 //! The `build` verb's flags and the Xcode build, read from its bundle or from `xcodebuild -version`.
 
+use super::xcode::{xcode_build, xcode_build_of};
 use super::*;
 
 mod fill;

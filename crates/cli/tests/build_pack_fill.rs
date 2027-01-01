@@ -1,7 +1,7 @@
 //! The fill behind a served app pack as processes, end to end on fakes and a live `cas`: lane `t` builds and packs
 //! the app; lane `u`, its kept tree empty, is served that pack and returns while the fill it started still builds;
 //! the fill fills lane `u`'s tree and keeps its time; a hit while it builds and lane `u`'s next hit, which quotes no
-//! time since a fill is a whole build, start no second fill; and a native edit made while a fill builds waits for it,
+//! time since no edit was built there yet, start no second fill; and a native edit made while a fill builds waits for it,
 //! never stopping it, then builds in the tree it filled. macOS only, as `build_pack_hit.rs`: the product's facts are
 //! read by `/usr/bin/plutil` and its learned inputs from a `build.db` the system's `sqlite3` writes.
 #![cfg(target_os = "macos")]
@@ -250,5 +250,47 @@ mod fill {
             "lane t's build, the fill's, then the edit's: {calls:?}"
         );
         assert_eq!(in_v(), 2, "the fill's and the edit's in lane v's tree");
+    }
+
+    /// Lane t builds one native state, then another; back at the first its hit says in `--json` that a fill started
+    /// since the tree is behind, the fill builds in the tree, and the next hit starts none.
+    #[test]
+    fn a_hit_into_a_tree_built_at_another_state_starts_one_fill_and_says_so() {
+        let (rig, _) = rig("behind");
+        let project = rig.root.join("ws/App.xcodeproj/project.pbxproj");
+        assert!(rig.build("t").status.success());
+        fs::write(&project, "// project 2\n").unwrap();
+        assert!(rig.build("t").status.success());
+        fs::write(&project, "// project\n").unwrap();
+        assert_eq!(rig.calls().len(), 2);
+        let hit = |after: &str| {
+            let out = rig.command("t").arg("--json").output().unwrap();
+            assert!(out.status.success(), "{after}: {out:?}");
+            let said = text(&out.stdout);
+            let line = said
+                .lines()
+                .find(|l| l.starts_with('{'))
+                .unwrap_or_default();
+            assert!(line.contains("\"status\":\"hit\""), "{after}: {said}");
+            line.to_string()
+        };
+        let first = hit("behind");
+        assert!(first.contains("\"reason\":\"tree_behind\""), "{first}");
+        let pid = first
+            .split("\"pid\":")
+            .nth(1)
+            .and_then(|l| l.split(|c: char| !c.is_ascii_digit()).next())
+            .and_then(|pid| pid.parse::<i32>().ok())
+            .unwrap_or_else(|| panic!("no fill's pid: {first}"));
+        // SAFETY: kill(2) with signal 0 only asks whether the fill, which launchd reaps, still runs.
+        let gone = within(|| rig.calls().len() == 3 && unsafe { libc::kill(pid, 0) } != 0);
+        assert!(
+            gone,
+            "the fill never built or never ended: {:?}",
+            rig.calls()
+        );
+        let second = hit("filled");
+        assert!(!second.contains("\"fill\""), "a second fill: {second}");
+        assert_eq!(rig.calls().len(), 3);
     }
 }
