@@ -28,23 +28,31 @@ fn only_a_killed_build_costs_the_next_its_tree() {
             tree.join("Build/Products").exists(),
             "{how}: until the next"
         );
-        assert_eq!(cut::clear(&tree).unwrap().is_some(), gone, "{how}");
+        assert_eq!(
+            cut::clear(&tree, &locked(&tree)).unwrap().is_some(),
+            gone,
+            "{how}"
+        );
         assert_eq!(tree.join("Build").exists(), !gone, "{how}");
         assert!(tree.exists(), "{how}: the folder itself stays");
-        assert_eq!(cut::clear(&tree).unwrap(), None, "{how}: once");
+        assert_eq!(
+            cut::clear(&tree, &locked(&tree)).unwrap(),
+            None,
+            "{how}: once"
+        );
     }
     // A runner killed with its xcodebuild, or a Mac that went down, ends nothing.
     fs::create_dir_all(tree.join("Build")).unwrap();
     let _killed = cut::begin(&tree).unwrap();
-    assert!(cut::clear(&tree).unwrap().is_some());
+    assert!(cut::clear(&tree, &locked(&tree)).unwrap().is_some());
     assert!(tree.exists() && !tree.join("Build").exists());
     // A second xcodebuild of the same build, which passes, does not make good what the first left.
     cut::begin(&tree).unwrap().end(&ended("kill -KILL $$"));
     cut::begin(&tree).unwrap().end(&ended("exit 0"));
-    assert!(cut::clear(&tree).unwrap().is_some());
+    assert!(cut::clear(&tree, &locked(&tree)).unwrap().is_some());
     // One that never started wrote nothing.
     cut::begin(&tree).unwrap().never_ran();
-    assert_eq!(cut::clear(&tree).unwrap(), None);
+    assert_eq!(cut::clear(&tree, &locked(&tree)).unwrap(), None);
     fs::remove_dir_all(&r).unwrap();
 }
 
@@ -57,7 +65,7 @@ fn a_mark_without_its_tree_leaves_an_empty_one() {
     fs::create_dir_all(&tree).unwrap();
     let _killed = cut::begin(&tree).unwrap();
     fs::remove_dir_all(&tree).unwrap();
-    assert!(cut::clear(&tree).unwrap().is_some());
+    assert!(cut::clear(&tree, &locked(&tree)).unwrap().is_some());
     assert_eq!(fs::read_dir(&tree).unwrap().count(), 0);
 }
 

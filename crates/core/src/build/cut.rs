@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::time::Duration;
 
+use crate::apppack::flight::Flight;
+
 /// Beside the tree, as its lock is: a tree with anything in it is no first build.
 pub(super) fn beside(derived_data: &Path, what: &str) -> PathBuf {
     let mut name = OsString::from(derived_data.as_os_str());
@@ -22,7 +24,7 @@ pub(super) fn beside(derived_data: &Path, what: &str) -> PathBuf {
 }
 
 const MARK: &str = ".building";
-const ASIDE: &str = ".cut-";
+pub(super) const ASIDE: &str = ".cut-";
 
 /// An xcodebuild's mark beside its tree; none when one cut off earlier left its own, which is not this one's to remove:
 /// a second xcodebuild of a build that passes does not make good what the first left.
@@ -60,8 +62,10 @@ impl Begun {
 
 /// Empties the tree when its last xcodebuild was cut off: the line for the build's log when it did. Moved aside by one
 /// rename and then deleted, so nothing in it, closed or locked, fails this build or a later one. The mark goes last, so
-/// a delete cut off too is done again.
-pub(super) fn clear(derived_data: &Path) -> io::Result<Option<String>> {
+/// a delete cut off too is done again. `tree`, the tree's lock the caller holds, is handed to each unlocking step
+/// (`Flight::pass_to`): one that outlives a killed runner keeps the tree held, so its `find -exec`, which names paths
+/// from the tree's name, never reaches the next build's fresh tree.
+pub(super) fn clear(derived_data: &Path, tree: &Flight) -> io::Result<Option<String>> {
     let mark = beside(derived_data, MARK);
     if fs::symlink_metadata(&mark).is_err() {
         return Ok(None);
@@ -71,7 +75,7 @@ pub(super) fn clear(derived_data: &Path) -> io::Result<Option<String>> {
     let mut unlocks = Unlocks::default();
     if let Err(e) = fs::rename(derived_data, &aside) {
         if e.kind() != io::ErrorKind::NotFound {
-            unlock(derived_data, &mut unlocks);
+            unlock(derived_data, tree, &mut unlocks);
             // NotFound: the tree was a FIFO or a link, which `unlock` deleted.
             match fs::rename(derived_data, &aside) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => {
@@ -85,7 +89,7 @@ pub(super) fn clear(derived_data: &Path) -> io::Result<Option<String>> {
         .recursive(true)
         .mode(0o700)
         .create(derived_data)?;
-    let left = delete_aside(derived_data, &mut unlocks);
+    let left = delete_aside(derived_data, tree, &mut unlocks);
     fs::remove_file(&mark)?;
     Ok(Some(line(left, &unlocks)))
 }
@@ -128,9 +132,13 @@ impl Unlocks {
 }
 
 /// `clear` for a build that `runs`: a refused one keeps the tree and its last product.
-pub(super) fn clear_for(runs: bool, derived_data: &Path) -> io::Result<Option<String>> {
+pub(super) fn clear_for(
+    runs: bool,
+    derived_data: &Path,
+    tree: &Flight,
+) -> io::Result<Option<String>> {
     if runs {
-        clear(derived_data)
+        clear(derived_data, tree)
     } else {
         Ok(None)
     }
@@ -138,7 +146,11 @@ pub(super) fn clear_for(runs: bool, derived_data: &Path) -> io::Result<Option<St
 
 /// Every tree moved aside here, this one and any an earlier delete left: the last that stays, and why; what `unlock`
 /// refused on the way goes into `unlocks`.
-fn delete_aside(derived_data: &Path, unlocks: &mut Unlocks) -> Option<(PathBuf, io::Error)> {
+fn delete_aside(
+    derived_data: &Path,
+    tree: &Flight,
+    unlocks: &mut Unlocks,
+) -> Option<(PathBuf, io::Error)> {
     let (dir, name) = (derived_data.parent()?, beside(derived_data, ASIDE));
     let name = name.file_name()?.as_encoded_bytes();
     let all = fs::read_dir(dir).ok()?.flatten();
@@ -146,7 +158,7 @@ fn delete_aside(derived_data: &Path, unlocks: &mut Unlocks) -> Option<(PathBuf, 
     let left = ours.filter_map(|e| {
         let at = e.path();
         if remove_aside(&at).is_err() {
-            unlock(&at, unlocks);
+            unlock(&at, tree, unlocks);
         }
         match remove_aside(&at) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Some((at, e)),
@@ -307,7 +319,13 @@ const STEPS: &[Step] = UNLOCK_STEPS.split_at(1).0;
 
 /// What a build's script closed or locked in the tree `at` is opened again: its user is ours, and the tree is being
 /// deleted. Each step that refused, and why, goes into `unlocks`; what it could not open, the delete after it names.
-fn unlock(at: &Path, unlocks: &mut Unlocks) {
+// A step outlives any stop of its runner during it, and holds the tree's lock: a runner killed, and a Ctrl-C, SIGTERM
+// or SIGHUP too, since with no xcodebuild running the runner exits at once (`cli/signals.rs`' `stop_build`) and the
+// step's mask blocks those signals. Nothing ends such a step, so one that never ends (`chmod -R -P -N` at a FIFO that
+// find could not see, which its runner would have ended at `UNLOCK_WAIT`) fails each later build of the tree at
+// `TREE_WAIT`, 30 minutes, until its user ends it with the `kill -9` the wait's timed-out error gives
+// (`tree::holders`).
+fn unlock(at: &Path, tree: &Flight, unlocks: &mut Unlocks) {
     let start = std::time::Instant::now();
     // The build that left the tree is gone, so nothing swaps it for a link between this look and the steps.
     let link = is_link(at);
@@ -319,6 +337,7 @@ fn unlock(at: &Path, unlocks: &mut Unlocks) {
         };
         let mut cmd = Command::new(step.tool);
         cmd.args(before).arg(at).args(step.after);
+        tree.pass_to(&mut cmd);
         unlocks
             .refused
             .extend(crate::proc::run(step.tool, &mut cmd, b"", UNLOCK_WAIT, 0).err());

@@ -154,7 +154,8 @@ pub(crate) async fn run_packed(
     let tree = tree::lock(&env.derived_data, wanted.tree_wait, echo)?;
     let runs = admitted.is_ok();
     todo.notes.extend(waited);
-    todo.notes.extend(cut::clear_for(runs, &env.derived_data)?);
+    todo.notes
+        .extend(cut::clear_for(runs, &env.derived_data, &tree)?);
     // Held until the product is on the device and then recorded (`keep.rs`): a second build of the key waits, then
     // finds the pack.
     let mut _flight = None;

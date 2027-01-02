@@ -4,6 +4,8 @@ use super::*;
 use crate::tests::{holding, scratch};
 use std::time::Instant;
 
+mod names;
+
 /// A kept tree's path under a fresh folder, its parent made.
 fn tree(name: &str) -> PathBuf {
     let derived = scratch(name).join("derived/t/app/27B52");
@@ -162,6 +164,25 @@ fn a_process_naming_the_trees_log_or_another_tree_holds_no_build_up() {
     assert!(try_lock(&derived).unwrap().is_ok());
 }
 
+/// What a killed build's unlocking step names: the tree itself, or one moved aside from it.
+#[test]
+fn a_process_naming_the_tree_itself_or_an_aside_of_it_holds_a_build_up() {
+    let derived = tree("tree-itself");
+    for arg in [
+        derived.clone(),
+        crate::build::cut::beside(&derived, ".cut-7/Index.noindex"),
+    ] {
+        let step = Working::named(&arg);
+        let err = lock(&derived, Duration::ZERO, false)
+            .err()
+            .unwrap_or_else(|| panic!("{} held no build up", arg.display()));
+        assert!(err.to_string().contains(&step.pid().to_string()), "{err}");
+    }
+    let _lock = Working::named(&lock_path(&derived));
+    let _beside = Working::named(&crate::build::cut::beside(&derived, "x"));
+    assert!(lock(&derived, Duration::ZERO, false).is_ok());
+}
+
 #[test]
 fn a_build_service_holding_a_file_of_the_tree_open_holds_a_build_up() {
     let derived = tree("tree-service");
@@ -187,58 +208,29 @@ fn a_build_service_holding_a_file_of_the_tree_open_holds_a_build_up() {
     assert!(lock(&derived, Duration::from_secs(10), false).is_ok());
 }
 
+/// A wait for the lock names what names the tree, by pid and command, and how to end it: a stop during an unlock
+/// leaves its step holding the lock, and nothing ends it (`cut.rs`' `unlock`). It shows three of them, each cut to 160
+/// characters (`HOLDERS_SHOWN`, `COMMAND_SHOWN`), and ends them all.
 #[test]
-fn an_argument_names_the_tree_only_when_it_holds_the_mark_itself() {
-    let marks = [b"/t/Build/".to_vec()];
-    assert!(names(b"clang\0-o\0/t/Build/x.o\0", &marks));
-    assert!(!names(b"tail\0/t/draftvm-build.log\0", &marks));
-    assert!(!names(b"x\0/t\0/Build/\0", &marks));
-    assert!(holds(&[b"/t/Build".to_vec()], &marks), "Build dir fd");
-    assert!(holds(&[b"/t/Build/build.db".to_vec()], &marks));
-    assert!(!holds(&[b"/t/Build2/build.db".to_vec()], &marks));
-}
-
-#[test]
-fn a_tree_under_private_is_also_named_as_xcode_spells_it() {
-    let m = marks(Path::new("/private/var/folders/x/T/r/derived/l/a/27B52"));
-    assert!(m.contains(&b"/private/var/folders/x/T/r/derived/l/a/27B52/Build/".to_vec()));
-    assert!(m.contains(&b"/var/folders/x/T/r/derived/l/a/27B52/Build/".to_vec()));
-    assert!(names(
-        b"clang\0-o\0/var/folders/x/T/r/derived/l/a/27B52/Build/s1.o\0",
-        &m
-    ));
-    let uncanon = marks(Path::new("/tmp/nonexistent-dv-tree/27B52/"));
-    assert!(uncanon.contains(&b"/tmp/nonexistent-dv-tree/27B52/Build/".to_vec()));
-    assert!(uncanon.contains(&b"/private/tmp/nonexistent-dv-tree/27B52/Build/".to_vec()));
-    let data = marks(Path::new("/System/Volumes/Data/Users/u/derived/l/a/27B52"));
-    assert!(data.contains(&b"/Users/u/derived/l/a/27B52/Build/".to_vec()));
-    let data_tmp = marks(Path::new(
-        "/System/Volumes/Data/private/tmp/r/derived/l/a/27B52",
-    ));
-    assert!(data_tmp.contains(&b"/private/tmp/r/derived/l/a/27B52/Build/".to_vec()));
-    assert!(data_tmp.contains(&b"/tmp/r/derived/l/a/27B52/Build/".to_vec()));
-    assert!(names(
-        b"clang\0-o\0/tmp/r/derived/l/a/27B52/Build/s1.o\0",
-        &data_tmp
-    ));
-    let data_var = marks(Path::new(
-        "/System/Volumes/Data/private/var/folders/x/T/r/27B52",
-    ));
-    assert!(data_var.contains(&b"/var/folders/x/T/r/27B52/Build/".to_vec()));
-    assert_eq!(
-        marks(Path::new("/Users/u/.draftvm/cache/derived/l/a/27B52")).len(),
-        1
-    );
-    assert_eq!(marks(Path::new("/private/varx/d")).len(), 1);
-}
-
-#[test]
-fn a_build_service_is_known_by_its_programs_name() {
-    let xcode = b"/Applications/Xcode-27.2.0.app/Contents/SharedFrameworks/SwiftBuild.framework/Versions/A/PlugIns/SWBBuildService.bundle/Contents/MacOS/SWBBuildService\0";
-    assert!(serves(xcode));
-    assert!(serves(b"SWBBuildService\0"));
-    assert!(!serves(b"/x/SWBBuildService.bundle/run\0SWBBuildService\0"));
-    assert!(!serves(b"/x/NotSWBBuildService\0"));
+fn a_wait_past_its_bound_names_what_names_the_tree_and_how_to_end_it() {
+    let derived = tree("tree-holders");
+    let _lock = holding(&[lock_path(&derived)]);
+    // Four steps, one past the three a wait shows, each a command past the 160 characters it shows of one.
+    let long = derived.join(format!("Build/{}", "x".repeat(160)));
+    let steps: Vec<Working> = (0..4).map(|_| Working::named(&long)).collect();
+    let err = lock(&derived, Duration::ZERO, false).err().unwrap();
+    assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+    let said = err.to_string();
+    // Between backticks: each command shown, then the kill.
+    let quoted: Vec<&str> = said.split('`').skip(1).step_by(2).collect();
+    let (kill, shown) = quoted.split_last().unwrap();
+    assert_eq!(shown.len(), 3, "{said}");
+    assert!(shown.iter().all(|c| c.chars().count() == 160), "{said}");
+    let mut killed: Vec<&str> = kill.strip_prefix("kill -9 ").unwrap().split(' ').collect();
+    let mut all: Vec<String> = steps.iter().map(|s| s.pid().to_string()).collect();
+    killed.sort_unstable();
+    all.sort_unstable();
+    assert_eq!(killed, all, "{said}");
 }
 
 #[test]
